@@ -1,6 +1,12 @@
 import React, { useEffect, useRef } from "react";
-import { toNativeTrackPayload, XoneAudio } from "../plugins/xoneAudio";
-import { fetchStreamInfo, isNativePlatform } from "../services/musicApi";
+import {
+  hydrateStreamUrlCache,
+  invalidateCachedStreamUrl,
+  resolveAndCacheStreamUrl,
+  toNativeTrackPayload,
+  XoneAudio,
+} from "../plugins/xoneAudio";
+import { isNativePlatform } from "../services/musicApi";
 import { usePlayerStore } from "../store/usePlayerStore";
 
 const NativeAudioController: React.FC = () => {
@@ -26,6 +32,7 @@ const NativeAudioController: React.FC = () => {
   // Subscribe to native MediaController playbackState updates
   useEffect(() => {
     let active = true;
+    void hydrateStreamUrlCache();
     const handlePromise = XoneAudio.addListener("playbackState", (event) => {
       if (!active) return;
       const store = usePlayerStore.getState();
@@ -80,7 +87,14 @@ const NativeAudioController: React.FC = () => {
       }
 
       if (event.error) {
+        if (store.currentTrack?.video_id) {
+          void invalidateCachedStreamUrl(store.currentTrack.video_id);
+        }
         store.setPlaybackError(event.error);
+      }
+
+      if (!event.isBuffering && event.isPlaying && store.currentTrack) {
+        store.prefetchQueueLookahead();
       }
 
       if (
@@ -267,6 +281,11 @@ const WebAudioController: React.FC = () => {
     }
   }, [seekRequest]);
 
+  // Hydrate persistent stream URL cache on mount
+  useEffect(() => {
+    void hydrateStreamUrlCache();
+  }, []);
+
   // Load new track stream into primary <audio> when currentTrack changes
   useEffect(() => {
     const audio = audioRef.current;
@@ -299,12 +318,12 @@ const WebAudioController: React.FC = () => {
       }
 
       try {
-        const info = await fetchStreamInfo(videoId);
+        const info = await resolveAndCacheStreamUrl(videoId);
         if (activeLoadIdRef.current !== loadId) return;
 
         setStreamStats({
-          cached: info.cached,
-          resolutionMs: info.resolution_ms,
+          cached: Boolean(info.cached),
+          resolutionMs: info.resolutionMs ?? 0,
         });
 
         // Release standby ref once handed off to primary player
@@ -513,7 +532,7 @@ const WebAudioController: React.FC = () => {
 
       if (nextTrack && nextTrack.video_id !== activeTrack.video_id) {
         const nextVideoId = nextTrack.video_id;
-        void fetchStreamInfo(nextVideoId)
+        void resolveAndCacheStreamUrl(nextVideoId)
           .then(() => {
             if (standbyRef.current) {
               standbyRef.current.audio.src = "";
@@ -547,7 +566,11 @@ const WebAudioController: React.FC = () => {
   };
 
   const handleCanPlay = () => {
-    usePlayerStore.getState().setIsBuffering(false);
+    const state = usePlayerStore.getState();
+    state.setIsBuffering(false);
+    if (state.isPlaying && state.currentTrack) {
+      state.prefetchQueueLookahead();
+    }
   };
 
   const handleWaiting = () => {
@@ -560,6 +583,9 @@ const WebAudioController: React.FC = () => {
     state.setPlaybackError(null);
     if (!state.isPlaying) {
       state.setIsPlaying(true);
+    }
+    if (state.currentTrack) {
+      state.prefetchQueueLookahead();
     }
   };
 
@@ -589,13 +615,13 @@ const WebAudioController: React.FC = () => {
 
     try {
       state.setIsBuffering(true);
-      const refreshed = await fetchStreamInfo(track.video_id, true);
+      const refreshed = await resolveAndCacheStreamUrl(track.video_id, true);
       if (usePlayerStore.getState().currentTrack?.video_id !== track.video_id) {
         return;
       }
       state.setStreamStats({
-        cached: refreshed.cached,
-        resolutionMs: refreshed.resolution_ms,
+        cached: Boolean(refreshed.cached),
+        resolutionMs: refreshed.resolutionMs ?? 0,
       });
       audio.src = `/api/proxy/${encodeURIComponent(track.video_id)}?retry=${Date.now()}`;
       audio.load();

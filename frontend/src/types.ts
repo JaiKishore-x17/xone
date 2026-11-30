@@ -11,6 +11,9 @@ export interface Track {
   duration: string;
   duration_seconds: number;
   video_type?: string | null;
+  view_count?: number;
+  is_official_channel?: boolean;
+  release_year?: number | null;
   position?: number | null;
   added_at?: string | null;
   liked_at?: string | null;
@@ -21,6 +24,7 @@ export interface SearchResponse {
   query: string;
   top_result: Track | null;
   songs: Track[];
+  suggestions?: string[];
 }
 
 export interface Playlist {

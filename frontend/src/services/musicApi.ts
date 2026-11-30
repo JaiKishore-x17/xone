@@ -1,5 +1,5 @@
 import { Capacitor } from "@capacitor/core";
-import { XoneAudio } from "../plugins/xoneAudio";
+import { scoreAndRankSearchTracks, XoneAudio } from "../plugins/xoneAudio";
 import type { Playlist, SearchResponse, StreamInfo, Track } from "../types";
 import * as localLibrary from "./localLibrary";
 
@@ -56,7 +56,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 export async function searchTracks(query: string): Promise<SearchResponse> {
   const cleanQuery = query.trim();
   if (!cleanQuery) {
-    return { query: "", top_result: null, songs: [] };
+    return { query: "", top_result: null, songs: [], suggestions: [] };
   }
 
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -66,20 +66,63 @@ export async function searchTracks(query: string): Promise<SearchResponse> {
   try {
     if (isNativePlatform()) {
       const res = await XoneAudio.searchSongs({ query: cleanQuery });
+      const topSuggestion = (res.suggestions ?? []).find(
+        (s) => s.toLowerCase() !== cleanQuery.toLowerCase()
+      );
+      const ranked = scoreAndRankSearchTracks(
+        res.songs ?? [],
+        cleanQuery,
+        topSuggestion
+      );
       return {
         query: cleanQuery,
-        top_result: res.topResult ?? null,
-        songs: res.songs ?? [],
+        top_result: ranked[0] ?? res.topResult ?? null,
+        songs: ranked,
+        suggestions: res.suggestions ?? [],
       };
     }
 
     const encoded = encodeURIComponent(cleanQuery);
-    return await requestJson<SearchResponse>(`/api/search?q=${encoded}`);
+    const data = await requestJson<SearchResponse>(`/api/search?q=${encoded}`);
+    const topSuggestion = (data.suggestions ?? []).find(
+      (s) => s.toLowerCase() !== cleanQuery.toLowerCase()
+    );
+    const ranked = scoreAndRankSearchTracks(
+      data.songs ?? [],
+      cleanQuery,
+      topSuggestion
+    );
+    return {
+      query: cleanQuery,
+      top_result: ranked[0] ?? data.top_result ?? null,
+      songs: ranked,
+      suggestions: data.suggestions ?? [],
+    };
   } catch (err) {
     if (isNetworkError(err)) {
       throw new OfflineSearchError();
     }
     throw new Error("Unable to complete search right now. Please try again.");
+  }
+}
+
+export async function fetchSearchSuggestions(query: string): Promise<string[]> {
+  const cleanQuery = query.trim();
+  if (!cleanQuery) return [];
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return [];
+  }
+  try {
+    if (isNativePlatform()) {
+      const res = await XoneAudio.getSearchSuggestions({ query: cleanQuery });
+      return res.suggestions ?? [];
+    }
+    const res = await requestJson<{ suggestions?: string[] }>(
+      `/api/search/suggestions?q=${encodeURIComponent(cleanQuery)}`
+    );
+    return res.suggestions ?? [];
+  } catch {
+    return [];
   }
 }
 

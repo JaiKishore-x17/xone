@@ -15,14 +15,20 @@ import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import kotlin.math.log10
 
 object XoneExtractor {
 
-    private const val CACHE_TTL_MS = 4L * 60L * 60L * 1000L
+    private const val CACHE_TTL_MS = 270L * 60L * 1000L // 4.5 hours
+    private const val EXPIRY_SAFETY_MARGIN_MS = 15L * 60L * 1000L // 15-minute refresh buffer
     private const val YTM_ORIGIN = "https://music.youtube.com"
     private const val YTM_API_BASE = "$YTM_ORIGIN/youtubei/v1"
     private const val WEB_REMIX_CLIENT_NAME = "WEB_REMIX"
@@ -72,6 +78,11 @@ object XoneExtractor {
     private val NON_ALNUM_REGEX = Regex("[^a-z0-9\\s]")
     private val WHITESPACE_REGEX = Regex("\\s+")
     private val GOOGLE_THUMB_SIZE_REGEX = Regex("=w\\d+-h\\d+[^&\\s]*")
+    private val VIEW_COUNT_REGEX = Regex(
+        "^([0-9]+(?:[.,][0-9]+)*)\\s*([KMBT])?\\s*(?:plays?|views?|listeners?)?$",
+        RegexOption.IGNORE_CASE
+    )
+    private val searchExecutor = Executors.newCachedThreadPool()
 
     private val innertubeClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -101,7 +112,10 @@ object XoneExtractor {
         val thumbnail: String,
         val duration: String,
         val durationSeconds: Int,
-        val videoType: String = "MUSIC_VIDEO_TYPE_ATV"
+        val videoType: String = "MUSIC_VIDEO_TYPE_ATV",
+        val viewCount: Long = 0L,
+        val isOfficialChannel: Boolean = false,
+        val releaseYear: Int? = null
     ) {
         fun toJSObject(): JSObject {
             val obj = JSObject()
@@ -124,6 +138,13 @@ object XoneExtractor {
             obj.put("duration", duration)
             obj.put("duration_seconds", durationSeconds)
             obj.put("video_type", videoType)
+            obj.put("view_count", viewCount)
+            obj.put("is_official_channel", isOfficialChannel)
+            if (releaseYear != null) {
+                obj.put("release_year", releaseYear)
+            } else {
+                obj.put("release_year", JSObject.NULL)
+            }
             return obj
         }
     }
@@ -131,7 +152,9 @@ object XoneExtractor {
     private data class CandidateTrack(
         val track: ExtractedTrack,
         val musicVideoType: String,
-        val hasGoogleArt: Boolean
+        val hasGoogleArt: Boolean,
+        val viewCount: Long = 0L,
+        val isOfficialChannel: Boolean = false
     ) {
         val priorityScore: Int
             get() = (if (track.album.isNotBlank()) 2 else 0) + (if (hasGoogleArt) 1 else 0)
@@ -139,12 +162,17 @@ object XoneExtractor {
 
     data class SearchPayload(
         val topResult: ExtractedTrack?,
-        val songs: List<ExtractedTrack>
+        val songs: List<ExtractedTrack>,
+        val suggestions: List<String> = emptyList()
     ) {
         fun toJSObject(): JSObject {
             val songsArr = JSArray()
             for (song in songs) {
                 songsArr.put(song.toJSObject())
+            }
+            val suggestionsArr = JSArray()
+            for (suggestion in suggestions) {
+                suggestionsArr.put(suggestion)
             }
             val result = JSObject()
             if (topResult != null) {
@@ -153,16 +181,50 @@ object XoneExtractor {
                 result.put("topResult", JSObject.NULL)
             }
             result.put("songs", songsArr)
+            result.put("suggestions", suggestionsArr)
             return result
         }
     }
 
     private val streamCache = ConcurrentHashMap<String, CachedStream>()
+    private val inFlightResolves = ConcurrentHashMap<String, CompletableFuture<CachedStream>>()
+
+    private fun isStreamFresh(entry: CachedStream, nowMs: Long = System.currentTimeMillis()): Boolean {
+        return entry.streamUrl.isNotBlank() && (entry.expiresAtMs - EXPIRY_SAFETY_MARGIN_MS) > nowMs
+    }
 
     fun invalidateStream(videoId: String) {
         if (videoId.isNotBlank()) {
-            streamCache.remove(videoId.trim())
+            val cleanId = videoId.trim()
+            streamCache.remove(cleanId)
+            inFlightResolves.remove(cleanId)
         }
+    }
+
+    fun primeStreamCache(
+        videoId: String,
+        streamUrl: String,
+        expiresAtMs: Long,
+        mimeType: String = "audio/webm",
+        acodec: String = "opus"
+    ) {
+        val cleanId = videoId.trim()
+        val cleanUrl = streamUrl.trim()
+        if (cleanId.isEmpty() || cleanUrl.isEmpty()) return
+        if ((expiresAtMs - EXPIRY_SAFETY_MARGIN_MS) <= System.currentTimeMillis()) return
+        val existing = streamCache[cleanId]
+        if (existing != null && isStreamFresh(existing) && existing.expiresAtMs >= expiresAtMs) {
+            return
+        }
+        streamCache[cleanId] = CachedStream(
+            videoId = cleanId,
+            streamUrl = cleanUrl,
+            mimeType = mimeType,
+            acodec = acodec,
+            expiresAtMs = expiresAtMs,
+            cached = true,
+            resolutionMs = 0L
+        )
     }
 
     fun resolveAudioStream(videoId: String, forceRefresh: Boolean = false): CachedStream {
@@ -174,47 +236,160 @@ object XoneExtractor {
         val startNs = System.nanoTime()
         if (!forceRefresh) {
             val existing = streamCache[cleanId]
-            if (existing != null && existing.expiresAtMs > System.currentTimeMillis()) {
+            if (existing != null && isStreamFresh(existing)) {
                 val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
                 return existing.copy(cached = true, resolutionMs = elapsedMs)
             }
+        } else {
+            streamCache.remove(cleanId)
         }
 
-        OkHttpDownloader.ensureInitialized()
-
-        val watchUrl = "https://www.youtube.com/watch?v=$cleanId"
-        val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
-        val selected = selectBestAudioStream(streamInfo.audioStreams)
-            ?: throw IOException("No direct audio-only stream available for $cleanId")
-
-        val fmt = selected.format
-        val mimeType = fmt?.mimeType ?: "audio/webm"
-        val acodec = when (fmt) {
-            MediaFormat.WEBMA_OPUS, MediaFormat.OPUS -> "opus"
-            MediaFormat.M4A -> "aac"
-            else -> fmt?.name?.lowercase(Locale.ROOT) ?: "audio"
+        // Coalesce concurrent prefetch + playback resolutions for the same videoId
+        val createdFuture = CompletableFuture<CachedStream>()
+        val existingFuture = inFlightResolves.putIfAbsent(cleanId, createdFuture)
+        if (existingFuture != null) {
+            return try {
+                val joined = existingFuture.get(25, TimeUnit.SECONDS)
+                val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                joined.copy(cached = true, resolutionMs = elapsedMs)
+            } catch (ex: ExecutionException) {
+                val cause = ex.cause
+                if (cause is IOException) throw cause
+                throw IOException(cause?.message ?: "Stream resolution failed", cause)
+            } catch (ex: Exception) {
+                throw IOException(ex.message ?: "Stream resolution failed", ex)
+            }
         }
 
-        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
-        val entry = CachedStream(
-            videoId = cleanId,
-            streamUrl = selected.content,
-            mimeType = mimeType,
-            acodec = acodec,
-            expiresAtMs = System.currentTimeMillis() + CACHE_TTL_MS,
-            cached = false,
-            resolutionMs = elapsedMs
-        )
-        streamCache[cleanId] = entry
-        return entry
+        try {
+            OkHttpDownloader.ensureInitialized()
+
+            val watchUrl = "https://www.youtube.com/watch?v=$cleanId"
+            val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
+            val selected = selectBestAudioStream(streamInfo.audioStreams)
+                ?: throw IOException("No direct audio-only stream available for $cleanId")
+
+            val fmt = selected.format
+            val mimeType = fmt?.mimeType ?: "audio/webm"
+            val acodec = when (fmt) {
+                MediaFormat.WEBMA_OPUS, MediaFormat.OPUS -> "opus"
+                MediaFormat.M4A -> "aac"
+                else -> fmt?.name?.lowercase(Locale.ROOT) ?: "audio"
+            }
+
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            val entry = CachedStream(
+                videoId = cleanId,
+                streamUrl = selected.content,
+                mimeType = mimeType,
+                acodec = acodec,
+                expiresAtMs = System.currentTimeMillis() + CACHE_TTL_MS,
+                cached = false,
+                resolutionMs = elapsedMs
+            )
+            streamCache[cleanId] = entry
+            createdFuture.complete(entry)
+            return entry
+        } catch (t: Throwable) {
+            createdFuture.completeExceptionally(t)
+            if (t is IOException) throw t
+            throw IOException(t.message ?: "Stream resolution failed", t)
+        } finally {
+            inFlightResolves.remove(cleanId, createdFuture)
+        }
     }
 
-    fun searchSongs(query: String): SearchPayload {
+    fun getSearchSuggestions(query: String): List<String> {
         val cleanQuery = query.trim()
-        if (cleanQuery.isEmpty()) {
-            return SearchPayload(topResult = null, songs = emptyList())
+        if (cleanQuery.isEmpty()) return emptyList()
+
+        val collected = ArrayList<String>()
+        val seenLower = HashSet<String>()
+        val addSuggestion = { raw: String? ->
+            val trimmed = raw?.trim().orEmpty()
+            val key = trimmed.lowercase(Locale.ROOT)
+            if (trimmed.isNotEmpty() && !seenLower.contains(key)) {
+                seenLower.add(key)
+                collected.add(trimmed)
+            }
         }
 
+        // Primary: YouTube Music Innertube music/get_search_suggestions
+        runCatching {
+            val root = postInnertube(
+                "music/get_search_suggestions",
+                JSONObject().put("input", cleanQuery)
+            )
+            val contents = root.optJSONArray("contents")
+            if (contents != null) {
+                for (i in 0 until contents.length()) {
+                    val section = contents.optJSONObject(i)
+                        ?.optJSONObject("searchSuggestionsSectionRenderer")
+                        ?.optJSONArray("contents")
+                        ?: continue
+                    for (j in 0 until section.length()) {
+                        val item = section.optJSONObject(j) ?: continue
+                        val sRenderer = item.optJSONObject("searchSuggestionRenderer")
+                        if (sRenderer != null) {
+                            val navQuery = sRenderer.optJSONObject("navigationEndpoint")
+                                ?.optJSONObject("searchEndpoint")
+                                ?.optString("query")
+                            val runs = sRenderer.optJSONObject("suggestion")?.optJSONArray("runs")
+                            val joined = buildString {
+                                if (runs != null) {
+                                    for (r in 0 until runs.length()) {
+                                        append(runs.optJSONObject(r)?.optString("text").orEmpty())
+                                    }
+                                }
+                            }
+                            addSuggestion(navQuery?.ifBlank { null } ?: joined)
+                            continue
+                        }
+                        val resp = item.optJSONObject("musicResponsiveListItemRenderer")
+                        if (resp != null) {
+                            val titleRuns = resp.optJSONArray("flexColumns")
+                                ?.optJSONObject(0)
+                                ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                                ?.optJSONObject("text")
+                                ?.optJSONArray("runs")
+                            val titleText = titleRuns?.optJSONObject(0)?.optString("text")
+                            addSuggestion(titleText)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Secondary fallback: YouTube Suggest public autocomplete endpoint
+        if (collected.isEmpty()) {
+            runCatching {
+                val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
+                val url = "https://suggestqueries-clients6.youtube.com/complete/search?client=firefox&ds=yt&q=$encoded"
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", OkHttpDownloader.USER_AGENT)
+                    .build()
+                innertubeClient.newCall(req).execute().use { res ->
+                    if (res.isSuccessful) {
+                        val bodyStr = res.body?.string().orEmpty()
+                        if (bodyStr.startsWith("[")) {
+                            val arr = JSONArray(bodyStr)
+                            val suggestionsArr = arr.optJSONArray(1)
+                            if (suggestionsArr != null) {
+                                for (i in 0 until suggestionsArr.length()) {
+                                    addSuggestion(suggestionsArr.optString(i))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return collected.take(6)
+    }
+
+    private fun searchCandidatesForQuery(cleanQuery: String): List<CandidateTrack> {
         val payload = JSONObject().apply {
             put("query", cleanQuery)
             put("params", SONGS_FILTER_PARAMS)
@@ -237,12 +412,75 @@ object XoneExtractor {
             collectMusicResponsiveRenderers(root, renderers)
         }
 
-        val candidates = renderers.mapNotNull { parseSearchItemRenderer(it) }
-        val cleanTracks = filterRankAndDeduplicate(candidates, cleanQuery, limit = 25)
+        return renderers.mapNotNull { parseSearchItemRenderer(it) }
+    }
+
+    private fun shouldExpandSuggestion(rawQuery: String, suggestion: String): Boolean {
+        val raw = rawQuery.trim().lowercase(Locale.ROOT)
+        val sug = suggestion.trim().lowercase(Locale.ROOT)
+        if (raw.isEmpty() || sug.isEmpty() || raw == sug) return false
+        if (raw.length <= 5) return true
+        if (sug.startsWith(raw) || sug.contains(raw)) return true
+        if (isOrderedSubsequence(raw, sug)) return true
+        // Expand probable minor typo where top suggestion shares first character or >= 60% characters
+        if (raw[0] == sug[0] && raw.length >= 4) return true
+        return false
+    }
+
+    fun searchSongs(query: String): SearchPayload {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) {
+            return SearchPayload(topResult = null, songs = emptyList(), suggestions = emptyList())
+        }
+
+        // Parallel fetch: raw track search + autocomplete suggestions
+        val rawFuture = CompletableFuture.supplyAsync(
+            { searchCandidatesForQuery(cleanQuery) },
+            searchExecutor
+        )
+        val suggestionsFuture = CompletableFuture.supplyAsync(
+            { runCatching { getSearchSuggestions(cleanQuery) }.getOrDefault(emptyList()) },
+            searchExecutor
+        )
+
+        val rawCandidates = try {
+            rawFuture.get()
+        } catch (ex: ExecutionException) {
+            val cause = ex.cause
+            if (cause is IOException) throw cause
+            throw IOException(cause?.message ?: "Search failed", cause)
+        }
+        val suggestions = runCatching {
+            suggestionsFuture.get(1800, TimeUnit.MILLISECONDS)
+        }.getOrDefault(emptyList())
+
+        val topSuggestion = suggestions.firstOrNull { !it.equals(cleanQuery, ignoreCase = true) }
+        val expandedCandidates = if (topSuggestion != null && shouldExpandSuggestion(cleanQuery, topSuggestion)) {
+            runCatching { searchCandidatesForQuery(topSuggestion) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+
+        val mergedPool = if (expandedCandidates.isNotEmpty()) {
+            ArrayList<CandidateTrack>(rawCandidates.size + expandedCandidates.size).apply {
+                addAll(expandedCandidates)
+                addAll(rawCandidates)
+            }
+        } else {
+            rawCandidates
+        }
+
+        val cleanTracks = filterRankAndDeduplicate(
+            candidates = mergedPool,
+            query = cleanQuery,
+            limit = 25,
+            expandedQuery = topSuggestion
+        )
 
         return SearchPayload(
             topResult = cleanTracks.firstOrNull(),
-            songs = cleanTracks
+            songs = cleanTracks,
+            suggestions = suggestions
         )
     }
 
@@ -395,6 +633,9 @@ object XoneExtractor {
         var albumId: String? = null
         var durationStr = "0:00"
         var durationSeconds = 0
+        var viewCount = 0L
+        var releaseYear: Int? = null
+        var hasOfficialArtistPage = false
 
         val parseColumnArray = { colArray: JSONArray?, startIndex: Int ->
             if (colArray != null) {
@@ -410,6 +651,20 @@ object XoneExtractor {
                         val text = run.optString("text").trim()
                         if (text.isEmpty() || text == "•" || text == "," || text == "&") continue
 
+                        val parsedViews = parseViewCount(text)
+                        if (parsedViews > 0L) {
+                            if (parsedViews > viewCount) viewCount = parsedViews
+                            continue
+                        }
+
+                        if (YEAR_REGEX.matches(text)) {
+                            val yr = text.toIntOrNull()
+                            if (yr != null && yr in 1950..2035 && releaseYear == null) {
+                                releaseYear = yr
+                            }
+                            continue
+                        }
+
                         val browse = run.optJSONObject("navigationEndpoint")
                             ?.optJSONObject("browseEndpoint")
                         val pageType = browse
@@ -419,7 +674,14 @@ object XoneExtractor {
                             .orEmpty()
 
                         when (pageType) {
-                            "MUSIC_PAGE_TYPE_ARTIST", "MUSIC_PAGE_TYPE_USER_CHANNEL" -> {
+                            "MUSIC_PAGE_TYPE_ARTIST" -> {
+                                hasOfficialArtistPage = true
+                                if (!artists.contains(text)) artists.add(text)
+                            }
+                            "MUSIC_PAGE_TYPE_USER_CHANNEL" -> {
+                                if (text.contains("- topic", ignoreCase = true)) {
+                                    hasOfficialArtistPage = true
+                                }
                                 if (!artists.contains(text)) artists.add(text)
                             }
                             "MUSIC_PAGE_TYPE_ALBUM" -> {
@@ -462,21 +724,35 @@ object XoneExtractor {
             ?.optJSONArray("thumbnails")
         val (thumbUrl, hasGoogleArt) = selectAndUpgradeThumbnail(thumbsArr, videoId)
 
+        val joinedArtist = artists.joinToString(", ")
+        val hasTopicTag = artists.any { it.contains("- topic", ignoreCase = true) } ||
+            joinedArtist.contains("official", ignoreCase = true)
+        val isOfficialChannel = hasOfficialArtistPage ||
+            hasTopicTag ||
+            ((musicVideoType.isEmpty() || musicVideoType == "MUSIC_VIDEO_TYPE_ATV") &&
+                hasGoogleArt &&
+                album.isNotEmpty())
+
         return CandidateTrack(
             track = ExtractedTrack(
                 videoId = videoId,
                 title = title,
-                artist = artists.joinToString(", "),
+                artist = joinedArtist,
                 artists = artists,
                 album = album,
                 albumId = albumId,
                 thumbnail = thumbUrl,
                 duration = durationStr,
                 durationSeconds = durationSeconds,
-                videoType = musicVideoType.ifEmpty { "MUSIC_VIDEO_TYPE_ATV" }
+                videoType = musicVideoType.ifEmpty { "MUSIC_VIDEO_TYPE_ATV" },
+                viewCount = viewCount,
+                isOfficialChannel = isOfficialChannel,
+                releaseYear = releaseYear
             ),
             musicVideoType = musicVideoType,
-            hasGoogleArt = hasGoogleArt
+            hasGoogleArt = hasGoogleArt,
+            viewCount = viewCount,
+            isOfficialChannel = isOfficialChannel
         )
     }
 
@@ -607,16 +883,122 @@ object XoneExtractor {
             lower == "ep" ||
             lower == "single" ||
             lower == "album" ||
-            lower.endsWith(" plays")
+            lower.endsWith(" plays") ||
+            lower.endsWith(" views") ||
+            lower.endsWith(" listeners")
+    }
+
+    private fun parseViewCount(rawText: String): Long {
+        val cleaned = rawText.trim()
+        if (cleaned.isEmpty()) return 0L
+        val lower = cleaned.lowercase(Locale.ROOT)
+        val looksLikePlays = lower.contains("play") ||
+            lower.contains("view") ||
+            lower.contains("listener") ||
+            Regex("^[0-9]+(?:\\.[0-9]+)?\\s*[kmbt]$", RegexOption.IGNORE_CASE).matches(cleaned)
+        if (!looksLikePlays) return 0L
+
+        val match = VIEW_COUNT_REGEX.matchEntire(cleaned) ?: return 0L
+        val numStr = match.groupValues[1]
+        val suffix = match.groupValues[2].uppercase(Locale.ROOT)
+        val normalizedNum = if (suffix.isNotEmpty()) {
+            numStr.replace(",", ".")
+        } else {
+            numStr.replace(",", "").replace(".", "")
+        }
+        val baseVal = normalizedNum.toDoubleOrNull() ?: return 0L
+        val mult = when (suffix) {
+            "K" -> 1_000.0
+            "M" -> 1_000_000.0
+            "B" -> 1_000_000_000.0
+            "T" -> 1_000_000_000_000.0
+            else -> 1.0
+        }
+        return (baseVal * mult).toLong().coerceAtLeast(0L)
+    }
+
+    private fun isOrderedSubsequence(needle: String, haystack: String): Boolean {
+        val q = needle.replace(" ", "")
+        if (q.isEmpty() || haystack.isEmpty()) return false
+        var qi = 0
+        for (ch in haystack) {
+            if (ch == q[qi]) {
+                qi += 1
+                if (qi == q.length) return true
+            }
+        }
+        return false
+    }
+
+    private fun fuzzyMatchScore(track: ExtractedTrack, query: String): Double {
+        val q = query.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) return 0.0
+        val title = track.title.lowercase(Locale.ROOT).trim()
+        val artist = track.artist.lowercase(Locale.ROOT).trim()
+        val normTitle = normalizeBaseTitle(track.title)
+
+        var score = 0.0
+        // Prefix match (+35)
+        if (title.startsWith(q) || normTitle.startsWith(q) || artist.startsWith(q)) {
+            score += 35.0
+        }
+
+        // Word-boundary match (+20)
+        val qWords = q.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
+        val targetWords = "$title $artist".split(NON_ALNUM_REGEX).filter { it.isNotEmpty() }
+        val wordBoundaryHit = if (qWords.size <= 1) {
+            targetWords.any { it.startsWith(q) }
+        } else {
+            qWords.all { qw -> targetWords.any { tw -> tw.startsWith(qw) } }
+        }
+        if (wordBoundaryHit) {
+            score += 20.0
+        }
+
+        // Ordered character subsequence match (+12, e.g. "bin" -> "blinding")
+        if (isOrderedSubsequence(q, title) || isOrderedSubsequence(q, artist)) {
+            score += 12.0
+        }
+
+        return score
+    }
+
+    private fun scoreCandidate(
+        candidate: CandidateTrack,
+        rawQuery: String,
+        expandedQuery: String?
+    ): Double {
+        val popularityScore = log10(maxOf(candidate.viewCount, 1L).toDouble()) * 14.0
+        val officialBoost = if (candidate.isOfficialChannel) 25.0 else 0.0
+
+        val matchScore = if (rawQuery.isBlank()) {
+            0.0
+        } else {
+            val directMatch = fuzzyMatchScore(candidate.track, rawQuery)
+            val expandedMatch = if (!expandedQuery.isNullOrBlank()) {
+                fuzzyMatchScore(candidate.track, expandedQuery) * 0.92
+            } else {
+                0.0
+            }
+            maxOf(directMatch, expandedMatch)
+        }
+
+        return popularityScore + officialBoost + matchScore + candidate.priorityScore.toDouble()
     }
 
     private fun filterRankAndDeduplicate(
         candidates: List<CandidateTrack>,
         query: String,
-        limit: Int
+        limit: Int,
+        expandedQuery: String? = null
     ): List<ExtractedTrack> {
-        val allowShort = containsAnyKeyword(query, SHORT_ALLOW_KEYWORDS)
-        val allowLong = containsAnyKeyword(query, LONG_ALLOW_KEYWORDS)
+        val effectiveFilterQuery = if (!expandedQuery.isNullOrBlank()) {
+            "$query $expandedQuery"
+        } else {
+            query
+        }
+        val allowShort = containsAnyKeyword(effectiveFilterQuery, SHORT_ALLOW_KEYWORDS)
+        val allowLong = containsAnyKeyword(effectiveFilterQuery, LONG_ALLOW_KEYWORDS)
 
         val filtered = ArrayList<CandidateTrack>()
         for (candidate in candidates) {
@@ -634,14 +1016,15 @@ object XoneExtractor {
                 continue
             }
 
-            if (hasUnrequestedNoise(t.title, query)) continue
-            if (hasUnrequestedNoise(t.album, query)) continue
+            if (hasUnrequestedNoise(t.title, effectiveFilterQuery)) continue
+            if (hasUnrequestedNoise(t.album, effectiveFilterQuery)) continue
 
             filtered.add(candidate)
         }
 
-        // Prioritize studio masters (album metadata and square googleusercontent art) preserving relevance order
-        val ranked = filtered.sortedByDescending { it.priorityScore }
+        val ranked = filtered.sortedByDescending {
+            scoreCandidate(it, query, expandedQuery)
+        }
 
         val deduped = ArrayList<ExtractedTrack>()
         val seenVideoIds = HashSet<String>()

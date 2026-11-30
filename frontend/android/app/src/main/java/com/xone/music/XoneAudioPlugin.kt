@@ -224,6 +224,12 @@ class XoneAudioPlugin : Plugin() {
             putInt("duration_seconds", durationSeconds)
         }
 
+        val suppliedUrl = trackObj.getString("streamUrl")?.trim().orEmpty()
+        val suppliedExpiresAt = (trackObj.opt("expiresAt") as? Number)?.toLong() ?: 0L
+        if (suppliedUrl.isNotEmpty() && suppliedExpiresAt > 0L) {
+            XoneExtractor.primeStreamCache(videoId, suppliedUrl, suppliedExpiresAt)
+        }
+
         val metadataBuilder = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
@@ -236,6 +242,7 @@ class XoneAudioPlugin : Plugin() {
 
         return MediaItem.Builder()
             .setMediaId(videoId)
+            .setCustomCacheKey(XonePlaybackService.cacheKeyForTrack(videoId))
             .setUri(Uri.parse("${XonePlaybackService.XONE_SCHEME}://track/$videoId"))
             .setMediaMetadata(metadataBuilder.build())
             .build()
@@ -318,6 +325,13 @@ class XoneAudioPlugin : Plugin() {
             call.reject("videoId is required")
             return
         }
+
+        val suppliedUrl = call.getString("streamUrl")?.trim().orEmpty()
+        val suppliedExpiresAt = (call.data.opt("expiresAt") as? Number)?.toLong() ?: 0L
+        if (suppliedUrl.isNotEmpty() && suppliedExpiresAt > 0L) {
+            XoneExtractor.primeStreamCache(mediaItem.mediaId, suppliedUrl, suppliedExpiresAt)
+        }
+        XonePlaybackService.cancelStalePrefetches()
 
         mainHandler.post {
             ensureController { ctrl ->
@@ -517,6 +531,28 @@ class XoneAudioPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun getSearchSuggestions(call: PluginCall) {
+        val query = call.getString("query")?.trim().orEmpty()
+        if (query.isEmpty()) {
+            call.resolve(JSObject().put("suggestions", JSArray()))
+            return
+        }
+
+        ioExecutor.execute {
+            try {
+                val list = XoneExtractor.getSearchSuggestions(query)
+                val arr = JSArray()
+                for (item in list) {
+                    arr.put(item)
+                }
+                call.resolve(JSObject().put("suggestions", arr))
+            } catch (ex: Exception) {
+                call.reject(ex.localizedMessage ?: "Suggestions failed", ex)
+            }
+        }
+    }
+
+    @PluginMethod
     fun getRadioQueue(call: PluginCall) {
         val videoId = call.getString("videoId")?.trim().orEmpty()
         val limit = (call.data.opt("limit") as? Number)?.toInt() ?: 20
@@ -537,6 +573,96 @@ class XoneAudioPlugin : Plugin() {
                 call.reject(ex.localizedMessage ?: "Failed to load radio queue", ex)
             }
         }
+    }
+
+    @PluginMethod
+    fun resolveStreamUrl(call: PluginCall) {
+        val videoId = XonePlaybackService.sanitizeVideoId(
+            call.getString("videoId") ?: call.getString("trackId")
+        )
+        val forceRefresh = call.getBoolean("forceRefresh") ?: false
+        if (videoId.isEmpty()) {
+            call.reject("videoId is required")
+            return
+        }
+
+        pluginScope.launch {
+            try {
+                val resolved = XoneExtractor.resolveAudioStream(videoId, forceRefresh)
+                call.resolve(
+                    JSObject().apply {
+                        put("videoId", resolved.videoId)
+                        put("streamUrl", resolved.streamUrl)
+                        put("mimeType", resolved.mimeType)
+                        put("acodec", resolved.acodec)
+                        put("expiresAt", resolved.expiresAtMs)
+                        put("cached", resolved.cached)
+                        put("resolutionMs", resolved.resolutionMs)
+                    }
+                )
+            } catch (ex: Exception) {
+                call.reject(ex.localizedMessage ?: "Failed to resolve stream URL", ex)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun prefetchTrackHead(call: PluginCall) {
+        val rawId = call.getString("trackId") ?: call.getString("videoId")
+        val trackId = XonePlaybackService.sanitizeVideoId(rawId)
+        if (trackId.isEmpty()) {
+            call.reject("trackId is required")
+            return
+        }
+
+        val suppliedUrl = call.getString("streamUrl")?.trim()?.ifEmpty { null }
+        val suppliedExpiresAt = (call.data.opt("expiresAt") as? Number)?.toLong() ?: 0L
+        if (suppliedUrl != null && suppliedExpiresAt > 0L) {
+            XoneExtractor.primeStreamCache(trackId, suppliedUrl, suppliedExpiresAt)
+        }
+
+        val cacheKey = call.getString("cacheKey")?.trim()?.ifEmpty { null }
+            ?: XonePlaybackService.cacheKeyForTrack(trackId)
+        val lengthBytes = (call.data.opt("lengthBytes") as? Number)?.toLong()
+            ?: XonePlaybackService.DEFAULT_PREFETCH_BYTES
+        val cancelPrevious = call.getBoolean("cancelPrevious") ?: false
+        if (cancelPrevious) {
+            XonePlaybackService.cancelStalePrefetches()
+        }
+
+        pluginScope.launch {
+            try {
+                val res = XonePlaybackService.prefetchTrackHeadSuspend(
+                    context = context.applicationContext,
+                    trackId = trackId,
+                    streamUrl = suppliedUrl,
+                    cacheKey = cacheKey,
+                    lengthBytes = lengthBytes
+                )
+                call.resolve(
+                    JSObject().apply {
+                        put("trackId", res.trackId)
+                        put("cacheKey", res.cacheKey)
+                        put("alreadyCached", res.alreadyCached)
+                        put("prefetched", res.prefetched)
+                        if (res.streamUrl != null) {
+                            put("streamUrl", res.streamUrl)
+                        }
+                        if (res.expiresAtMs != null) {
+                            put("expiresAt", res.expiresAtMs)
+                        }
+                    }
+                )
+            } catch (ex: Exception) {
+                call.reject(ex.localizedMessage ?: "Head chunk prefetch failed", ex)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun cancelPrefetches(call: PluginCall) {
+        XonePlaybackService.cancelStalePrefetches()
+        call.resolve(JSObject().put("cancelled", true))
     }
 
     @PluginMethod

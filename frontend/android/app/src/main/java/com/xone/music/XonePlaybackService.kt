@@ -21,9 +21,19 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheKeyFactory
+import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -32,13 +42,20 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(UnstableApi::class)
 class XonePlaybackService : MediaSessionService() {
@@ -59,6 +76,65 @@ class XonePlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
     private var lastRetriedVideoId: String? = null
+    private var lastPrefetchedForKey: String? = null
+
+    private class OfflineBypassDataSource(
+        private val context: Context,
+        private val localFactory: DataSource.Factory,
+        private val cachedNetworkFactory: DataSource.Factory
+    ) : DataSource {
+        private var activeDelegate: DataSource? = null
+        private val transferListeners = ArrayList<TransferListener>()
+
+        override fun addTransferListener(transferListener: TransferListener) {
+            transferListeners.add(transferListener)
+            activeDelegate?.addTransferListener(transferListener)
+        }
+
+        override fun open(dataSpec: DataSpec): Long {
+            val uri = dataSpec.uri
+            val offlineUri = if (uri.scheme == XONE_SCHEME) {
+                findOfflineTrackUri(context, sanitizeVideoId(uri.lastPathSegment))
+            } else {
+                null
+            }
+
+            val delegate = if (offlineUri != null) {
+                localFactory.createDataSource()
+            } else {
+                cachedNetworkFactory.createDataSource()
+            }
+            for (listener in transferListeners) {
+                delegate.addTransferListener(listener)
+            }
+            activeDelegate = delegate
+
+            val effectiveSpec = if (offlineUri != null) {
+                dataSpec.buildUpon().setUri(offlineUri).build()
+            } else {
+                dataSpec
+            }
+            return delegate.open(effectiveSpec)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            return activeDelegate?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
+        }
+
+        override fun getUri(): Uri? = activeDelegate?.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> {
+            return activeDelegate?.responseHeaders ?: emptyMap()
+        }
+
+        override fun close() {
+            try {
+                activeDelegate?.close()
+            } finally {
+                activeDelegate = null
+            }
+        }
+    }
 
     fun setEightDEnabled(enabled: Boolean) {
         val effective = if (XoneBleJamManager.isJamActive()) false else enabled
@@ -102,30 +178,28 @@ class XonePlaybackService : MediaSessionService() {
         instance = this
         OkHttpDownloader.ensureInitialized()
 
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(OkHttpDownloader.USER_AGENT)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(15_000)
-            .setAllowCrossProtocolRedirects(true)
+        val httpDataSourceFactory = buildHttpDataSourceFactory()
+        val localDataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
 
-        val upstreamDataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
-
-        val resolvingDataSourceFactory = ResolvingDataSource.Factory(upstreamDataSourceFactory) { dataSpec ->
+        val resolvingNetworkFactory = ResolvingDataSource.Factory(httpDataSourceFactory) { dataSpec ->
             val uri = dataSpec.uri
             if (uri.scheme == XONE_SCHEME) {
                 val rawVideoId = uri.lastPathSegment
                     ?: throw IOException("Missing track videoId in URI: $uri")
                 val videoId = sanitizeVideoId(rawVideoId)
-                val offlineUri = findOfflineTrackUri(this, videoId)
-                if (offlineUri != null) {
-                    dataSpec.buildUpon().setUri(offlineUri).build()
-                } else {
-                    val resolved = XoneExtractor.resolveAudioStream(videoId)
-                    dataSpec.buildUpon().setUri(Uri.parse(resolved.streamUrl)).build()
-                }
+                val resolved = XoneExtractor.resolveAudioStream(videoId)
+                dataSpec.buildUpon()
+                    .setUri(Uri.parse(resolved.streamUrl))
+                    .setKey(cacheKeyForTrack(videoId))
+                    .build()
             } else {
                 dataSpec
             }
+        }
+
+        val cacheDataSourceFactory = buildCacheDataSourceFactory(this, resolvingNetworkFactory)
+        val routingDataSourceFactory = DataSource.Factory {
+            OfflineBypassDataSource(this, localDataSourceFactory, cacheDataSourceFactory)
         }
 
         val audioAttributes = AudioAttributes.Builder()
@@ -133,8 +207,10 @@ class XonePlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        // Fast-start LoadControl: begin playback in <= 350ms while buffering 15s..45s cleanly
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 50_000, 250, 500)
+            .setBufferDurationsMs(15_000, 45_000, 350, 750)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
@@ -154,7 +230,7 @@ class XonePlaybackService : MediaSessionService() {
         val exoPlayer = ExoPlayer.Builder(this)
             .setRenderersFactory(renderersFactory)
             .setLoadControl(loadControl)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingDataSourceFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(routingDataSourceFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -165,11 +241,22 @@ class XonePlaybackService : MediaSessionService() {
                 if (mediaItem?.mediaId != lastRetriedVideoId) {
                     lastRetriedVideoId = null
                 }
+                lastPrefetchedForKey = null
+                cancelStalePrefetches()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     lastRetriedVideoId = null
+                    if (exoPlayer.playWhenReady) {
+                        scheduleQueueLookaheadPrefetch(exoPlayer)
+                    }
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying && exoPlayer.playbackState == Player.STATE_READY) {
+                    scheduleQueueLookaheadPrefetch(exoPlayer)
                 }
             }
 
@@ -383,6 +470,79 @@ class XonePlaybackService : MediaSessionService() {
         }
     }
 
+    private fun scheduleQueueLookaheadPrefetch(exoPlayer: ExoPlayer) {
+        val count = exoPlayer.mediaItemCount
+        if (count <= 1) return
+        val curIdx = exoPlayer.currentMediaItemIndex
+        if (curIdx !in 0 until count) return
+
+        val curId = exoPlayer.getMediaItemAt(curIdx).mediaId
+        val key = "$curId:$curIdx:$count:${exoPlayer.repeatMode}"
+        if (lastPrefetchedForKey == key) return
+        lastPrefetchedForKey = key
+
+        val targets = ArrayList<String>(3)
+        val next1 = if (curIdx + 1 < count) {
+            curIdx + 1
+        } else if (exoPlayer.repeatMode == Player.REPEAT_MODE_ALL && count > 1) {
+            0
+        } else {
+            -1
+        }
+        if (next1 in 0 until count) {
+            targets.add(exoPlayer.getMediaItemAt(next1).mediaId)
+        }
+        val next2 = if (curIdx + 2 < count) {
+            curIdx + 2
+        } else if (exoPlayer.repeatMode == Player.REPEAT_MODE_ALL && count > 2) {
+            (curIdx + 2) % count
+        } else {
+            -1
+        }
+        if (next2 in 0 until count) {
+            targets.add(exoPlayer.getMediaItemAt(next2).mediaId)
+        }
+        val prev1 = if (curIdx - 1 >= 0) {
+            curIdx - 1
+        } else if (exoPlayer.repeatMode == Player.REPEAT_MODE_ALL && count > 1) {
+            count - 1
+        } else {
+            -1
+        }
+        if (prev1 in 0 until count) {
+            targets.add(exoPlayer.getMediaItemAt(prev1).mediaId)
+        }
+
+        val orderedIds = targets
+            .map { sanitizeVideoId(it) }
+            .filter { it.isNotEmpty() && it != sanitizeVideoId(curId) }
+            .distinct()
+        if (orderedIds.isEmpty()) return
+
+        cancelStalePrefetches()
+        val epoch = prefetchEpoch.get()
+        val appCtx = applicationContext
+        val job = prefetchScope.launch {
+            for (vid in orderedIds) {
+                if (prefetchEpoch.get() != epoch) break
+                try {
+                    prefetchTrackHeadSuspend(
+                        context = appCtx,
+                        trackId = vid,
+                        streamUrl = null,
+                        cacheKey = cacheKeyForTrack(vid),
+                        lengthBytes = DEFAULT_PREFETCH_BYTES
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    // Best-effort lookahead: skip failed neighbor without disrupting playback
+                }
+            }
+        }
+        activePrefetchJob.set(job)
+    }
+
     private fun XoneExtractor.ExtractedTrack.toMediaItem(): MediaItem {
         val extras = Bundle().apply {
             putString("video_id", videoId)
@@ -399,6 +559,7 @@ class XonePlaybackService : MediaSessionService() {
         }
         return MediaItem.Builder()
             .setMediaId(videoId)
+            .setCustomCacheKey(cacheKeyForTrack(videoId))
             .setUri(Uri.parse("$XONE_SCHEME://track/$videoId"))
             .setMediaMetadata(metadataBuilder.build())
             .build()
@@ -440,10 +601,207 @@ class XonePlaybackService : MediaSessionService() {
         const val OFFLINE_PUBLIC_SUBDIR = "Xone"
         const val LEGACY_OFFLINE_DIR = "offline_tracks"
         const val WAVE_AUDIO_CACHE_DIR = "wave_audio"
+        const val STREAM_CACHE_DIR = "media3_stream_cache"
+        const val STREAM_CACHE_MAX_BYTES = 150L * 1024L * 1024L
+        const val DEFAULT_PREFETCH_BYTES = 384L * 1024L // 393,216 bytes (indices 0..393,215)
         private val VIDEO_ID_SANITIZE_REGEX = Regex("[^a-zA-Z0-9_-]")
+
+        @Volatile
+        private var streamCacheInstance: SimpleCache? = null
+        private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val activePrefetchJob = AtomicReference<Job?>(null)
+        private val activeCacheWriters = CopyOnWriteArrayList<CacheWriter>()
+        private val prefetchEpoch = AtomicLong(0L)
+
+        data class PrefetchResult(
+            val trackId: String,
+            val cacheKey: String,
+            val alreadyCached: Boolean,
+            val prefetched: Boolean,
+            val streamUrl: String?,
+            val expiresAtMs: Long?
+        )
 
         fun sanitizeVideoId(raw: String?): String {
             return raw?.trim()?.replace(VIDEO_ID_SANITIZE_REGEX, "").orEmpty()
+        }
+
+        fun cacheKeyForTrack(rawVideoId: String?): String {
+            val cleanId = sanitizeVideoId(rawVideoId)
+            return "xone_track_$cleanId"
+        }
+
+        @Synchronized
+        fun getOrCreateStreamCache(context: Context): SimpleCache {
+            streamCacheInstance?.let { return it }
+            val appCtx = context.applicationContext
+            val cacheDir = File(appCtx.cacheDir, STREAM_CACHE_DIR)
+            if (!cacheDir.exists()) {
+                cacheDir.mkdirs()
+            }
+            val evictor = LeastRecentlyUsedCacheEvictor(STREAM_CACHE_MAX_BYTES)
+            val databaseProvider = StandaloneDatabaseProvider(appCtx)
+            return SimpleCache(cacheDir, evictor, databaseProvider).also {
+                streamCacheInstance = it
+            }
+        }
+
+        fun buildHttpDataSourceFactory(): DefaultHttpDataSource.Factory {
+            OkHttpDownloader.ensureInitialized()
+            return DefaultHttpDataSource.Factory()
+                .setUserAgent(OkHttpDownloader.USER_AGENT)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(15_000)
+                .setAllowCrossProtocolRedirects(true)
+        }
+
+        fun buildCacheDataSourceFactory(
+            context: Context,
+            upstreamFactory: DataSource.Factory
+        ): CacheDataSource.Factory {
+            val cache = getOrCreateStreamCache(context)
+            return CacheDataSource.Factory()
+                .setCache(cache)
+                .setUpstreamDataSourceFactory(upstreamFactory)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                .setCacheKeyFactory(
+                    CacheKeyFactory { dataSpec ->
+                        val explicit = dataSpec.key
+                        if (!explicit.isNullOrBlank()) {
+                            explicit
+                        } else if (dataSpec.uri.scheme == XONE_SCHEME) {
+                            cacheKeyForTrack(dataSpec.uri.lastPathSegment)
+                        } else {
+                            dataSpec.uri.toString()
+                        }
+                    }
+                )
+        }
+
+        fun cancelStalePrefetches() {
+            prefetchEpoch.incrementAndGet()
+            activePrefetchJob.getAndSet(null)?.cancel()
+            for (writer in activeCacheWriters) {
+                runCatching { writer.cancel() }
+            }
+            activeCacheWriters.clear()
+        }
+
+        suspend fun prefetchTrackHeadSuspend(
+            context: Context,
+            trackId: String,
+            streamUrl: String? = null,
+            cacheKey: String? = null,
+            lengthBytes: Long = DEFAULT_PREFETCH_BYTES
+        ): PrefetchResult {
+            val cleanId = sanitizeVideoId(trackId)
+            if (cleanId.isEmpty()) {
+                throw IOException("Invalid empty trackId")
+            }
+            val effectiveKey = cacheKey?.trim()?.ifEmpty { null } ?: cacheKeyForTrack(cleanId)
+            val safeLen = lengthBytes.coerceIn(64L * 1024L, 4L * 1024L * 1024L)
+
+            if (findOfflineTrackUri(context, cleanId) != null) {
+                return PrefetchResult(
+                    trackId = cleanId,
+                    cacheKey = effectiveKey,
+                    alreadyCached = true,
+                    prefetched = false,
+                    streamUrl = streamUrl,
+                    expiresAtMs = null
+                )
+            }
+
+            val cache = getOrCreateStreamCache(context)
+            val contentLength = ContentMetadata.getContentLength(cache.getContentMetadata(effectiveKey))
+            val targetCachedCheckLen = if (contentLength > 0L) minOf(contentLength, safeLen) else safeLen
+            val cachedBytes = cache.getCachedBytes(effectiveKey, 0L, targetCachedCheckLen)
+            if (cachedBytes >= targetCachedCheckLen && targetCachedCheckLen > 0L) {
+                return PrefetchResult(
+                    trackId = cleanId,
+                    cacheKey = effectiveKey,
+                    alreadyCached = true,
+                    prefetched = false,
+                    streamUrl = streamUrl,
+                    expiresAtMs = null
+                )
+            }
+
+            currentCoroutineContext().ensureActive()
+
+            var resolvedUrl = streamUrl?.trim()?.ifEmpty { null }
+            var expiresAtMs: Long? = null
+            if (resolvedUrl == null) {
+                val resolved = XoneExtractor.resolveAudioStream(cleanId)
+                resolvedUrl = resolved.streamUrl
+                expiresAtMs = resolved.expiresAtMs
+            }
+
+            currentCoroutineContext().ensureActive()
+
+            val dataSourceFactory = buildCacheDataSourceFactory(context, buildHttpDataSourceFactory())
+            val cacheDataSource = dataSourceFactory.createDataSourceForDownloading()
+            val dataSpec = DataSpec.Builder()
+                .setUri(Uri.parse(resolvedUrl))
+                .setKey(effectiveKey)
+                .setPosition(0L)
+                .setLength(safeLen)
+                .build()
+
+            val writer = CacheWriter(cacheDataSource, dataSpec, ByteArray(32 * 1024), null)
+            activeCacheWriters.add(writer)
+            try {
+                writer.cache()
+            } catch (e: IOException) {
+                val nowCached = cache.getCachedBytes(effectiveKey, 0L, targetCachedCheckLen)
+                if (nowCached <= cachedBytes) {
+                    throw e
+                }
+            } finally {
+                activeCacheWriters.remove(writer)
+            }
+
+            return PrefetchResult(
+                trackId = cleanId,
+                cacheKey = effectiveKey,
+                alreadyCached = false,
+                prefetched = true,
+                streamUrl = resolvedUrl,
+                expiresAtMs = expiresAtMs
+            )
+        }
+
+        fun prefetchTrackHead(
+            context: Context,
+            trackId: String,
+            streamUrl: String? = null,
+            cacheKey: String? = null,
+            lengthBytes: Long = DEFAULT_PREFETCH_BYTES,
+            cancelPrevious: Boolean = false
+        ): Job {
+            if (cancelPrevious) {
+                cancelStalePrefetches()
+            }
+            val appCtx = context.applicationContext
+            val job = prefetchScope.launch {
+                try {
+                    prefetchTrackHeadSuspend(
+                        context = appCtx,
+                        trackId = trackId,
+                        streamUrl = streamUrl,
+                        cacheKey = cacheKey,
+                        lengthBytes = lengthBytes
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    // Non-fatal background prefetch
+                }
+            }
+            if (cancelPrevious) {
+                activePrefetchJob.set(job)
+            }
+            return job
         }
 
         fun getPublicMusicXoneDir(): File {

@@ -95,7 +95,7 @@
 
   .xone-scroll-x,
   .overflow-x-auto:not(.overflow-y-auto) {
-    touch-action: pan-x;
+    touch-action: pan-x pan-y;
   }
 
   .xone-modal-scroll {
@@ -108,5 +108,14 @@
     content-visibility: auto;
     contain-intrinsic-size: 64px;
     touch-action: pan-y;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
   }
 }

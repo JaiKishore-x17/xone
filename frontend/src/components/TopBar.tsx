@@ -48,14 +48,35 @@ export const TopBar: React.FC = () => {
   const navigate = usePlayerStore((s) => s.navigate);
   const setSearchQuery = usePlayerStore((s) => s.setSearchQuery);
   const runSearch = usePlayerStore((s) => s.runSearch);
+  const fetchSuggestions = usePlayerStore((s) => s.fetchSuggestions);
   const setJamModalOpen = usePlayerStore((s) => s.setJamModalOpen);
   const isAboutOpen = usePlayerStore((s) => s.isAboutModalOpen);
   const setIsAboutOpen = usePlayerStore((s) => s.setAboutModalOpen);
 
   const debounceRef = useRef<number | null>(null);
+  const suggestDebounceRef = useRef<number | null>(null);
   const lastSearchedRef = useRef<string>("");
 
-  // 350ms debounced instant search
+  // Parallel ~180ms debounced autocomplete suggestion fetch
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (suggestDebounceRef.current !== null) {
+      window.clearTimeout(suggestDebounceRef.current);
+    }
+    if (!trimmed) {
+      return;
+    }
+    suggestDebounceRef.current = window.setTimeout(() => {
+      void fetchSuggestions(trimmed);
+    }, 180);
+    return () => {
+      if (suggestDebounceRef.current !== null) {
+        window.clearTimeout(suggestDebounceRef.current);
+      }
+    };
+  }, [searchQuery, fetchSuggestions]);
+
+  // Debounced instant track search
   useEffect(() => {
     const trimmed = searchQuery.trim();
     if (debounceRef.current !== null) {
@@ -68,14 +89,20 @@ export const TopBar: React.FC = () => {
       return;
     }
 
-    if (trimmed === lastSearchedRef.current) {
+    const store = usePlayerStore.getState();
+    if (
+      trimmed === lastSearchedRef.current ||
+      (store.isSearching && store.searchQuery.trim() === trimmed) ||
+      store.searchResults?.query === trimmed
+    ) {
+      lastSearchedRef.current = trimmed;
       return;
     }
 
     debounceRef.current = window.setTimeout(() => {
       lastSearchedRef.current = trimmed;
       void runSearch(trimmed);
-    }, 350);
+    }, 320);
 
     return () => {
       if (debounceRef.current !== null) {
@@ -174,8 +201,8 @@ export const TopBar: React.FC = () => {
               }
             }}
             onChange={(e) => handleInputChange(e.target.value)}
-            placeholder="What do you want to play?"
-            className="w-full h-11 md:h-10 pl-10 pr-14 md:pr-20 rounded-full bg-[#141414] hover:bg-[#1E1E1E] focus:bg-[#1E1E1E] text-sm text-white placeholder-[#A7A7A7] border border-transparent focus:border-[#FF5E4D] focus:outline-none transition-all"
+            placeholder="Search music"
+            className="w-full h-11 md:h-10 pl-10 pr-12 md:pr-20 rounded-full bg-[#141414] hover:bg-[#1E1E1E] focus:bg-[#1E1E1E] text-sm text-white placeholder-[#A7A7A7] truncate text-ellipsis border border-transparent focus:border-[#FF5E4D] focus:outline-none transition-all"
           />
           <div className="absolute right-2 md:right-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
             {isSearching && (

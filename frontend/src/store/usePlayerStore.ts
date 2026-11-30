@@ -1,7 +1,23 @@
 import { create } from "zustand";
 import { Capacitor } from "@capacitor/core";
-import { XoneAudio } from "../plugins/xoneAudio";
+import {
+  cancelAllPrefetches,
+  HEAD_PREFETCH_BYTES,
+  prefetchTrackStreamHead,
+  SPECULATIVE_PREFETCH_BYTES,
+  XoneAudio,
+} from "../plugins/xoneAudio";
 import * as api from "../services/musicApi";
+import {
+  clearTasteHistory,
+  fetchMadeForYou,
+  getCachedMadeForYou,
+  getRecentlyPlayedTracks,
+  getTopPlayedTracks,
+  hasTasteSeeds,
+  recordTastePlay,
+  removeTasteHistoryTrack,
+} from "../services/recommendationService";
 import {
   EMPTY_JAM_STATE,
   type JamState,
@@ -150,6 +166,7 @@ interface PlayerState {
   historyIndex: number;
   searchQuery: string;
   searchResults: SearchResponse | null;
+  searchSuggestions: string[];
   recentSearches: Track[];
   isSearching: boolean;
   searchError: string | null;
@@ -163,6 +180,12 @@ interface PlayerState {
   downloadedTracks: Track[];
   downloadedIds: Record<string, boolean>;
   downloadingIds: Record<string, boolean>;
+
+  // On-Device Recommendations & Home Shelves
+  madeForYouTracks: Track[];
+  isRefreshingMadeForYou: boolean;
+  recentlyPlayedTracks: Track[];
+  sessionJumpBackIn: Track[];
 
   // Modal / UI Feedback
   isNewPlaylistModalOpen: boolean;
@@ -203,6 +226,8 @@ interface PlayerState {
   toggleSlowedReverb: () => void;
   fetchAndAppendRadio: (seedVideoId: string, replaceUpcoming: boolean) => Promise<Track[]>;
   syncTrackFromNative: (track: Track) => void;
+  prefetchQueueLookahead: () => void;
+  speculativePrefetchTrack: (track: Track | null | undefined) => void;
 
   // Navigation & Search Actions
   navigate: (view: ActiveView) => void;
@@ -210,12 +235,17 @@ interface PlayerState {
   goForward: () => void;
   setSearchQuery: (q: string) => void;
   runSearch: (q: string) => Promise<void>;
+  fetchSuggestions: (q: string) => Promise<void>;
+  selectSearchSuggestion: (suggestion: string) => void;
   addRecentSearchTrack: (track: Track) => void;
   removeRecentSearchTrack: (videoId: string) => void;
   clearRecentSearches: () => void;
 
   // Library Actions
   fetchLibrary: () => Promise<void>;
+  refreshMadeForYou: (force?: boolean) => Promise<void>;
+  removeHistoryTrack: (videoId: string) => void;
+  clearListeningHistory: () => void;
   syncOfflineDownloads: () => Promise<void>;
   loadPlaylistDetail: (playlistId: number) => Promise<void>;
   toggleLike: (track: Track) => Promise<void>;
@@ -253,6 +283,23 @@ interface PlayerState {
 
 let toastTimer: number | null = null;
 let radioRequestNonce = 0;
+let lookaheadEpoch = 0;
+let lastLookaheadKey = "";
+let speculativeTimer: number | null = null;
+let lastSpeculativeVideoId = "";
+let searchRequestNonce = 0;
+let suggestionRequestNonce = 0;
+let recordedListenKey = "";
+let hasBootRefreshedMadeForYou = false;
+
+const initialRecentlyPlayed = getRecentlyPlayedTracks(16);
+const initialSessionJumpBackIn = getTopPlayedTracks(3);
+const isInitiallyOffline =
+  typeof navigator !== "undefined" && navigator.onLine === false;
+const initialMadeForYou =
+  isInitiallyOffline && initialRecentlyPlayed.length > 0
+    ? getCachedMadeForYou()
+    : null;
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
   currentTrack: null,
@@ -282,6 +329,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   historyIndex: 0,
   searchQuery: "",
   searchResults: null,
+  searchSuggestions: [],
   recentSearches: readInitialRecentSearches(),
   isSearching: false,
   searchError: null,
@@ -294,6 +342,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   downloadedTracks: [],
   downloadedIds: {},
   downloadingIds: {},
+
+  madeForYouTracks: initialMadeForYou?.tracks ?? [],
+  isRefreshingMadeForYou: false,
+  recentlyPlayedTracks: initialRecentlyPlayed,
+  sessionJumpBackIn: initialSessionJumpBackIn,
 
   isNewPlaylistModalOpen: false,
   addToPlaylistModalTrack: null,
@@ -626,6 +679,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       return;
     }
 
+    // Clicking another track cancels any stale background ChunkWriter jobs immediately
+    ++lookaheadEpoch;
+    lastLookaheadKey = "";
+    void cancelAllPrefetches();
+
     // If clicking the exact currently active track without a different queue override, toggle play/pause
     if (
       state.currentTrack?.video_id === track.video_id &&
@@ -791,6 +849,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       currentTime,
       duration: nextDuration,
     });
+
+    if (prev.currentTrack && currentTime > 60) {
+      const listenKey = `${prev.currentTrack.video_id}:${prev.currentTrack.queueItemId ?? ""}`;
+      if (recordedListenKey !== listenKey) {
+        recordedListenKey = listenKey;
+        const { shouldAutoRefresh } = recordTastePlay(prev.currentTrack, {
+          completed: false,
+        });
+        set({ recentlyPlayedTracks: getRecentlyPlayedTracks(16) });
+        if (shouldAutoRefresh) {
+          void get().refreshMadeForYou(true);
+        }
+      }
+    }
   },
 
   seekTo: (seconds) => {
@@ -814,6 +886,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       currentTrack,
       jamState,
     } = get();
+    if (fromEnded && currentTrack) {
+      const listenKey = `${currentTrack.video_id}:${currentTrack.queueItemId ?? ""}`;
+      recordedListenKey = listenKey;
+      const { shouldAutoRefresh } = recordTastePlay(currentTrack, {
+        completed: true,
+      });
+      set({ recentlyPlayedTracks: getRecentlyPlayedTracks(16) });
+      if (shouldAutoRefresh) {
+        void get().refreshMadeForYou(true);
+      }
+    }
     if (queue.length === 0) return;
 
     if (jamState.active) {
@@ -847,6 +930,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
     const nextIdx = queueIndex + 1;
     if (nextIdx < queue.length) {
+      ++lookaheadEpoch;
+      lastLookaheadKey = "";
+      void cancelAllPrefetches();
       const nextTrack = queue[nextIdx];
       set({
         currentTrack: nextTrack,
@@ -870,6 +956,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
 
     if (repeat === "all") {
+      ++lookaheadEpoch;
+      lastLookaheadKey = "";
+      void cancelAllPrefetches();
       const firstTrack = queue[0];
       set({
         currentTrack: firstTrack,
@@ -945,6 +1034,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
     const prevIdx = queueIndex - 1;
     if (prevIdx >= 0) {
+      ++lookaheadEpoch;
+      lastLookaheadKey = "";
+      void cancelAllPrefetches();
       const prevTrack = queue[prevIdx];
       set({
         currentTrack: prevTrack,
@@ -960,6 +1052,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
 
     if (repeat === "all") {
+      ++lookaheadEpoch;
+      lastLookaheadKey = "";
+      void cancelAllPrefetches();
       const lastIdx = queue.length - 1;
       const lastTrack = queue[lastIdx];
       set({
@@ -1165,7 +1260,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   setPlaybackError: (err) => set({ playbackError: err }),
 
   navigate: (view) => {
-    const { activeView, history, historyIndex, loadPlaylistDetail } = get();
+    const { activeView, history, historyIndex, loadPlaylistDetail, likedSongs, recentSearches } = get();
     if (view.type === "downloads" || view.type === "library") {
       void get().syncOfflineDownloads();
     }
@@ -1184,6 +1279,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     });
     if (view.type === "playlist") {
       void loadPlaylistDetail(view.playlistId);
+    } else if (view.type === "home") {
+      const latest = get();
+      if (hasTasteSeeds(latest.likedSongs)) {
+        void latest.refreshMadeForYou(false);
+      }
+      latest.speculativePrefetchTrack(
+        latest.madeForYouTracks[0] ??
+          latest.recentlyPlayedTracks[0] ??
+          likedSongs[0] ??
+          recentSearches[0]
+      );
     }
   },
 
@@ -1209,13 +1315,47 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
   },
 
-  setSearchQuery: (q) => set({ searchQuery: q }),
+  setSearchQuery: (q) =>
+    set((prev) => ({
+      searchQuery: q,
+      searchSuggestions: q.trim() ? prev.searchSuggestions : [],
+    })),
+
+  fetchSuggestions: async (q) => {
+    const trimmed = q.trim();
+    const myNonce = ++suggestionRequestNonce;
+    if (!trimmed) {
+      set({ searchSuggestions: [] });
+      return;
+    }
+    const list = await api.fetchSearchSuggestions(trimmed);
+    if (
+      myNonce !== suggestionRequestNonce ||
+      get().searchQuery.trim() !== trimmed
+    ) {
+      return;
+    }
+    set({ searchSuggestions: list });
+  },
+
+  selectSearchSuggestion: (suggestion) => {
+    const clean = suggestion.trim();
+    if (!clean) return;
+    ++suggestionRequestNonce;
+    set({ searchQuery: clean, searchSuggestions: [] });
+    if (get().activeView.type !== "search") {
+      get().navigate({ type: "search" });
+    }
+    void get().runSearch(clean);
+  },
 
   runSearch: async (q) => {
     const trimmed = q.trim();
+    const myNonce = ++searchRequestNonce;
     if (!trimmed) {
       set({
         searchResults: null,
+        searchSuggestions: [],
         isSearching: false,
         searchError: null,
         searchErrorKind: null,
@@ -1236,16 +1376,22 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set({ isSearching: true, searchError: null, searchErrorKind: null });
     try {
       const results = await api.searchTracks(trimmed);
-      // Ensure response corresponds to latest query if user typed fast
+      if (myNonce !== searchRequestNonce) return;
       if (get().searchQuery.trim() === trimmed || trimmed.length > 0) {
-        set({
+        set((prev) => ({
           searchResults: results,
+          searchSuggestions:
+            prev.searchSuggestions.length > 0
+              ? prev.searchSuggestions
+              : (results.suggestions ?? []),
           isSearching: false,
           searchError: null,
           searchErrorKind: null,
-        });
+        }));
+        get().speculativePrefetchTrack(results.top_result ?? results.songs[0]);
       }
     } catch (err) {
+      if (myNonce !== searchRequestNonce) return;
       const offline = api.isNetworkError(err);
       set({
         searchResults: null,
@@ -1308,21 +1454,215 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         downloadedIds[song.video_id] = true;
       }
       set({ playlists, likedSongs, likedIds, downloadedTracks, downloadedIds });
+      if (!hasBootRefreshedMadeForYou) {
+        hasBootRefreshedMadeForYou = true;
+        if (hasTasteSeeds(likedSongs)) {
+          void get().refreshMadeForYou(true);
+        } else {
+          set({ madeForYouTracks: [] });
+        }
+      }
+      if (get().activeView.type === "home") {
+        const latest = get();
+        latest.speculativePrefetchTrack(
+          latest.madeForYouTracks[0] ??
+            latest.recentlyPlayedTracks[0] ??
+            likedSongs[0] ??
+            latest.recentSearches[0]
+        );
+      }
       void get().syncOfflineDownloads();
     } catch {
       // silent background fetch fallback
     }
   },
 
+  refreshMadeForYou: async (force = false) => {
+    const { likedSongs, likedIds, isRefreshingMadeForYou } = get();
+    if (!hasTasteSeeds(likedSongs)) {
+      set({ madeForYouTracks: [], isRefreshingMadeForYou: false });
+      return;
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      if (get().madeForYouTracks.length === 0) {
+        const cached = getCachedMadeForYou();
+        if (cached && cached.tracks.length > 0) {
+          set({ madeForYouTracks: cached.tracks });
+        }
+      }
+      return;
+    }
+    if (isRefreshingMadeForYou && !force) return;
+    set({ isRefreshingMadeForYou: true });
+    try {
+      const res = await fetchMadeForYou(likedSongs, likedIds, force);
+      set((prev) => {
+        if (!hasTasteSeeds(get().likedSongs)) {
+          return { madeForYouTracks: [], isRefreshingMadeForYou: false };
+        }
+        const fallback =
+          prev.madeForYouTracks.length > 0
+            ? prev.madeForYouTracks
+            : (getCachedMadeForYou()?.tracks ?? []);
+        return {
+          madeForYouTracks: res.tracks.length > 0 ? res.tracks : fallback,
+          isRefreshingMadeForYou: false,
+        };
+      });
+    } catch {
+      set((prev) => {
+        if (!hasTasteSeeds(get().likedSongs)) {
+          return { madeForYouTracks: [], isRefreshingMadeForYou: false };
+        }
+        const fallback =
+          prev.madeForYouTracks.length > 0
+            ? prev.madeForYouTracks
+            : (getCachedMadeForYou()?.tracks ?? []);
+        return {
+          madeForYouTracks: fallback,
+          isRefreshingMadeForYou: false,
+        };
+      });
+    }
+  },
+
+  removeHistoryTrack: (videoId) => {
+    removeTasteHistoryTrack(videoId);
+    const nextRecent = getRecentlyPlayedTracks(16);
+    const stillHasSeeds = nextRecent.length > 0 || get().likedSongs.length > 0;
+    set((prev) => ({
+      recentlyPlayedTracks: nextRecent,
+      sessionJumpBackIn: prev.sessionJumpBackIn.filter(
+        (t) => t.video_id !== videoId
+      ),
+      madeForYouTracks: stillHasSeeds ? prev.madeForYouTracks : [],
+    }));
+  },
+
+  clearListeningHistory: () => {
+    clearTasteHistory();
+    recordedListenKey = "";
+    const remainingLiked = get().likedSongs;
+    set({
+      recentlyPlayedTracks: [],
+      sessionJumpBackIn: [],
+      madeForYouTracks: [],
+      isRefreshingMadeForYou: false,
+    });
+    if (remainingLiked.length > 0) {
+      void get().refreshMadeForYou(true);
+    }
+    get().showToast("Listening history cleared");
+  },
+
   loadPlaylistDetail: async (playlistId) => {
     try {
       const detail = await api.fetchPlaylistDetail(playlistId);
       set({ activePlaylist: detail });
+      get().speculativePrefetchTrack(detail.tracks?.[0]);
     } catch (err) {
       get().showToast(
         err instanceof Error ? err.message : "Failed to load playlist"
       );
     }
+  },
+
+  prefetchQueueLookahead: () => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const {
+      currentTrack,
+      queue,
+      queueIndex,
+      repeat,
+      downloadedIds,
+      jamState,
+    } = get();
+    if (!currentTrack || queue.length <= 1 || jamState.active) return;
+
+    const resolvedIdx =
+      queueIndex >= 0 && queueIndex < queue.length
+        ? queueIndex
+        : queue.findIndex((t) => matchesQueuedTrack(t, currentTrack));
+    if (resolvedIdx < 0) return;
+
+    const lookaheadKey = `${currentTrack.video_id}:${resolvedIdx}:${queue.length}:${repeat}`;
+    if (lastLookaheadKey === lookaheadKey) return;
+    lastLookaheadKey = lookaheadKey;
+
+    const neighborTracks: Track[] = [];
+    if (resolvedIdx + 1 < queue.length) {
+      neighborTracks.push(queue[resolvedIdx + 1]);
+    } else if (repeat === "all" && queue.length > 1) {
+      neighborTracks.push(queue[0]);
+    }
+    if (resolvedIdx + 2 < queue.length) {
+      neighborTracks.push(queue[resolvedIdx + 2]);
+    } else if (repeat === "all" && queue.length > 2) {
+      neighborTracks.push(queue[(resolvedIdx + 2) % queue.length]);
+    }
+    if (resolvedIdx - 1 >= 0) {
+      neighborTracks.push(queue[resolvedIdx - 1]);
+    } else if (repeat === "all" && queue.length > 1) {
+      neighborTracks.push(queue[queue.length - 1]);
+    }
+
+    const seen = new Set<string>([currentTrack.video_id]);
+    const targetIds: string[] = [];
+    for (const candidate of neighborTracks) {
+      const vid = candidate?.video_id?.trim();
+      if (!vid || seen.has(vid) || downloadedIds[vid]) continue;
+      seen.add(vid);
+      targetIds.push(vid);
+    }
+    if (targetIds.length === 0) return;
+
+    const myEpoch = ++lookaheadEpoch;
+    void (async () => {
+      for (let i = 0; i < targetIds.length; i += 1) {
+        if (lookaheadEpoch !== myEpoch) return;
+        const vid = targetIds[i];
+        try {
+          await prefetchTrackStreamHead(vid, {
+            lengthBytes: HEAD_PREFETCH_BYTES,
+            cancelPrevious: false,
+          });
+          if (lookaheadEpoch === myEpoch && i === 0) {
+            set({ prefetchedVideoId: vid });
+          }
+        } catch {
+          // Best-effort prefetch
+        }
+      }
+    })();
+  },
+
+  speculativePrefetchTrack: (track) => {
+    const vid = track?.video_id?.trim();
+    if (!vid) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const { currentTrack, downloadedIds } = get();
+    if (downloadedIds[vid] || currentTrack?.video_id === vid) return;
+    if (lastSpeculativeVideoId === vid) return;
+
+    if (speculativeTimer !== null) {
+      window.clearTimeout(speculativeTimer);
+    }
+    speculativeTimer = window.setTimeout(() => {
+      speculativeTimer = null;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      const latest = get();
+      if (
+        latest.downloadedIds[vid] ||
+        latest.currentTrack?.video_id === vid
+      ) {
+        return;
+      }
+      lastSpeculativeVideoId = vid;
+      void prefetchTrackStreamHead(vid, {
+        lengthBytes: SPECULATIVE_PREFETCH_BYTES,
+        cancelPrevious: false,
+      }).catch(() => {});
+    }, 120);
   },
 
   toggleLike: async (track) => {
@@ -1339,6 +1679,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       nextLikedSongs = [track, ...nextLikedSongs];
     }
     set({ likedIds: nextLikedIds, likedSongs: nextLikedSongs });
+    if (!currentlyLiked) {
+      const { shouldAutoRefresh } = recordTastePlay(track, { completed: false });
+      set({ recentlyPlayedTracks: getRecentlyPlayedTracks(16) });
+      if (shouldAutoRefresh) {
+        void get().refreshMadeForYou(true);
+      }
+    }
 
     try {
       const res = await api.toggleLikeTrack(track);

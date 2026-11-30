@@ -21,7 +21,11 @@ from database import (
     reorder_playlist_tracks,
     toggle_liked_song,
 )
-from services.search import get_radio_queue, search_clean_tracks
+from services.search import (
+    get_radio_queue,
+    get_search_suggestions,
+    search_clean_tracks,
+)
 from services.streamer import (
     get_cache_stats,
     proxy_audio_stream,
@@ -94,6 +98,11 @@ async def health() -> dict[str, Any]:
 @app.get("/api/search")
 async def search_tracks(q: str = Query(..., min_length=1)) -> dict[str, Any]:
     return await search_clean_tracks(q)
+
+
+@app.get("/api/search/suggestions")
+async def search_suggestions(q: str = Query(..., min_length=1)) -> dict[str, Any]:
+    return {"suggestions": await get_search_suggestions(q)}
 
 
 @app.get("/api/radio/{video_id}")
