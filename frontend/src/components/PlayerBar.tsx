@@ -27,23 +27,85 @@ import { LyricsPanel } from "./LyricsPanel";
 import { TrackArtwork } from "./TrackArtwork";
 import { TrackContextMenu, type ContextMenuState } from "./TrackContextMenu";
 
+const applySeekDom = (
+  ratio: number,
+  seconds: number,
+  fillEl: HTMLDivElement | null,
+  thumbTrackEl: HTMLDivElement | null,
+  elapsedEl: HTMLSpanElement | null,
+  sliderEl: HTMLDivElement | null,
+  lastWholeSecRef: React.MutableRefObject<number>
+) => {
+  const clampedRatio = Math.min(1, Math.max(0, ratio));
+  if (fillEl) {
+    fillEl.style.transform = `scaleX(${clampedRatio.toFixed(4)})`;
+  }
+  if (thumbTrackEl) {
+    thumbTrackEl.style.transform = `translate3d(${(clampedRatio * 100).toFixed(3)}%, 0, 0)`;
+  }
+  const wholeSec = Math.max(0, Math.floor(seconds));
+  if (wholeSec !== lastWholeSecRef.current) {
+    lastWholeSecRef.current = wholeSec;
+    if (elapsedEl) {
+      elapsedEl.textContent = formatTime(seconds);
+    }
+    if (sliderEl) {
+      sliderEl.setAttribute("aria-valuenow", String(Math.round(seconds)));
+    }
+  }
+};
+
 const MiniPlayerProgressBar: React.FC<{ fallbackDuration?: number }> =
   React.memo(({ fallbackDuration = 0 }) => {
     const isWaveOpen = usePlayerStore((s) => Boolean(s.waveTrack));
-    const currentTime = usePlayerStore((s) => (s.waveTrack ? 0 : s.currentTime));
-    const duration = usePlayerStore((s) => s.duration);
+    const fillRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+      if (isWaveOpen) return;
+      let rafId: number | null = null;
+      const sync = () => {
+        rafId = null;
+        const st = usePlayerStore.getState();
+        const effDur = st.duration > 0 ? st.duration : fallbackDuration;
+        const ratio =
+          effDur > 0
+            ? Math.min(1, Math.max(0, st.currentTime / effDur))
+            : 0;
+        if (fillRef.current) {
+          fillRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
+        }
+      };
+
+      sync();
+      const unsub = usePlayerStore.subscribe((state, prevState) => {
+        if (
+          state.currentTime === prevState.currentTime &&
+          state.duration === prevState.duration &&
+          state.waveTrack === prevState.waveTrack
+        ) {
+          return;
+        }
+        if (rafId === null) {
+          rafId = window.requestAnimationFrame(sync);
+        }
+      });
+
+      return () => {
+        unsub();
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+        }
+      };
+    }, [isWaveOpen, fallbackDuration]);
+
     if (isWaveOpen) return null;
-    const effectiveDuration = duration > 0 ? duration : fallbackDuration;
-    const progressPct =
-      effectiveDuration > 0
-        ? Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100))
-        : 0;
 
     return (
-      <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-white/10 pointer-events-none">
+      <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-white/10 pointer-events-none overflow-hidden">
         <div
-          className="h-full bg-[#FF5E4D]"
-          style={{ width: `${progressPct}%` }}
+          ref={fillRef}
+          className="w-full h-full bg-[#FF5E4D] origin-left will-change-transform"
+          style={{ transform: "scaleX(0)" }}
         />
       </div>
     );
@@ -66,22 +128,80 @@ const MobileSeekSection: React.FC<{
   fallbackDuration?: number;
 }> = React.memo(({ hasTrack, fallbackDuration = 0 }) => {
   const isWaveOpen = usePlayerStore((s) => Boolean(s.waveTrack));
-  const currentTime = usePlayerStore((s) => (s.waveTrack ? 0 : s.currentTime));
   const duration = usePlayerStore((s) => s.duration);
   const seekTo = usePlayerStore((s) => s.seekTo);
 
   const barRef = useRef<HTMLDivElement | null>(null);
-  const [isDraggingSeek, setIsDraggingSeek] = useState(false);
-  const [dragSeekValue, setDragSeekValue] = useState(0);
+  const fillRef = useRef<HTMLDivElement | null>(null);
+  const thumbTrackRef = useRef<HTMLDivElement | null>(null);
+  const elapsedRef = useRef<HTMLSpanElement | null>(null);
+  const isDraggingRef = useRef(false);
+  const dragSecRef = useRef(0);
+  const lastWholeSecRef = useRef(-1);
+
+  const effectiveDuration = duration > 0 ? duration : fallbackDuration;
+
+  useEffect(() => {
+    if (isWaveOpen) return;
+    let rafId: number | null = null;
+    lastWholeSecRef.current = -1;
+
+    const syncFromStore = () => {
+      rafId = null;
+      if (isDraggingRef.current) return;
+      const st = usePlayerStore.getState();
+      const effDur = st.duration > 0 ? st.duration : fallbackDuration;
+      const sec = st.waveTrack ? 0 : st.currentTime;
+      const ratio = effDur > 0 ? sec / effDur : 0;
+      applySeekDom(
+        ratio,
+        sec,
+        fillRef.current,
+        thumbTrackRef.current,
+        elapsedRef.current,
+        barRef.current,
+        lastWholeSecRef
+      );
+    };
+
+    syncFromStore();
+    const unsub = usePlayerStore.subscribe((state, prevState) => {
+      if (
+        state.currentTime === prevState.currentTime &&
+        state.duration === prevState.duration &&
+        state.waveTrack === prevState.waveTrack
+      ) {
+        return;
+      }
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(syncFromStore);
+      }
+    });
+
+    return () => {
+      unsub();
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [isWaveOpen, fallbackDuration]);
 
   if (isWaveOpen) return null;
 
-  const effectiveDuration = duration > 0 ? duration : fallbackDuration;
-  const displayedTime = isDraggingSeek ? dragSeekValue : currentTime;
-  const progressPct =
-    effectiveDuration > 0
-      ? Math.min(100, Math.max(0, (displayedTime / effectiveDuration) * 100))
-      : 0;
+  const paintDrag = (ratio: number) => {
+    const sec = ratio * effectiveDuration;
+    dragSecRef.current = sec;
+    lastWholeSecRef.current = -1;
+    applySeekDom(
+      ratio,
+      sec,
+      fillRef.current,
+      thumbTrackRef.current,
+      elapsedRef.current,
+      barRef.current,
+      lastWholeSecRef
+    );
+  };
 
   return (
     <div>
@@ -91,42 +211,48 @@ const MobileSeekSection: React.FC<{
         onPointerDown={(e) => {
           if (!hasTrack || effectiveDuration <= 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          const ratio = computeBarRatio(e.clientX, barRef.current);
-          setIsDraggingSeek(true);
-          setDragSeekValue(ratio * effectiveDuration);
+          isDraggingRef.current = true;
+          paintDrag(computeBarRatio(e.clientX, barRef.current));
         }}
         onPointerMove={(e) => {
-          if (!isDraggingSeek || effectiveDuration <= 0) return;
-          const ratio = computeBarRatio(e.clientX, barRef.current);
-          setDragSeekValue(ratio * effectiveDuration);
+          if (!isDraggingRef.current || effectiveDuration <= 0) return;
+          paintDrag(computeBarRatio(e.clientX, barRef.current));
         }}
         onPointerUp={(e) => {
-          if (!isDraggingSeek) return;
+          if (!isDraggingRef.current) return;
           const ratio = computeBarRatio(e.clientX, barRef.current);
-          setIsDraggingSeek(false);
-          seekTo(ratio * effectiveDuration);
+          isDraggingRef.current = false;
+          const target = ratio * effectiveDuration;
+          paintDrag(ratio);
+          seekTo(target);
         }}
-        onPointerCancel={() => setIsDraggingSeek(false)}
+        onPointerCancel={() => {
+          isDraggingRef.current = false;
+        }}
         role="slider"
         aria-label="Seek audio position"
         aria-valuemin={0}
         aria-valuemax={Math.round(effectiveDuration)}
-        aria-valuenow={Math.round(displayedTime)}
+        aria-valuenow={0}
         className="relative w-full h-8 flex items-center cursor-pointer touch-none"
       >
         <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
           <div
-            className="h-full rounded-full bg-[#FF5E4D]"
-            style={{ width: `${progressPct}%` }}
+            ref={fillRef}
+            className="w-full h-full rounded-full bg-[#FF5E4D] origin-left will-change-transform"
+            style={{ transform: "scaleX(0)" }}
           />
         </div>
         <div
-          className="absolute w-4 h-4 rounded-full bg-[#FF5E4D] shadow-lg pointer-events-none -translate-x-1/2"
-          style={{ left: `${progressPct}%` }}
-        />
+          ref={thumbTrackRef}
+          className="absolute inset-0 pointer-events-none will-change-transform"
+          style={{ transform: "translate3d(0%, 0, 0)" }}
+        >
+          <div className="w-4 h-4 rounded-full bg-[#FF5E4D] shadow-lg absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2" />
+        </div>
       </div>
       <div className="flex items-center justify-between text-xs tabular-nums text-[#B3B3B3] -mt-1">
-        <span>{formatTime(displayedTime)}</span>
+        <span ref={elapsedRef}>0:00</span>
         <span>{formatTime(effectiveDuration)}</span>
       </div>
     </div>
@@ -140,27 +266,87 @@ const DesktopSeekSection: React.FC<{
   fallbackDuration?: number;
 }> = React.memo(({ hasTrack, fallbackDuration = 0 }) => {
   const isWaveOpen = usePlayerStore((s) => Boolean(s.waveTrack));
-  const currentTime = usePlayerStore((s) => (s.waveTrack ? 0 : s.currentTime));
   const duration = usePlayerStore((s) => s.duration);
   const seekTo = usePlayerStore((s) => s.seekTo);
 
   const barRef = useRef<HTMLDivElement | null>(null);
+  const fillRef = useRef<HTMLDivElement | null>(null);
+  const thumbTrackRef = useRef<HTMLDivElement | null>(null);
+  const elapsedRef = useRef<HTMLSpanElement | null>(null);
+  const isDraggingRef = useRef(false);
+  const lastWholeSecRef = useRef(-1);
   const [isDraggingSeek, setIsDraggingSeek] = useState(false);
-  const [dragSeekValue, setDragSeekValue] = useState(0);
+
+  const effectiveDuration = duration > 0 ? duration : fallbackDuration;
+
+  useEffect(() => {
+    if (isWaveOpen) return;
+    let rafId: number | null = null;
+    lastWholeSecRef.current = -1;
+
+    const syncFromStore = () => {
+      rafId = null;
+      if (isDraggingRef.current) return;
+      const st = usePlayerStore.getState();
+      const effDur = st.duration > 0 ? st.duration : fallbackDuration;
+      const sec = st.waveTrack ? 0 : st.currentTime;
+      const ratio = effDur > 0 ? sec / effDur : 0;
+      applySeekDom(
+        ratio,
+        sec,
+        fillRef.current,
+        thumbTrackRef.current,
+        elapsedRef.current,
+        barRef.current,
+        lastWholeSecRef
+      );
+    };
+
+    syncFromStore();
+    const unsub = usePlayerStore.subscribe((state, prevState) => {
+      if (
+        state.currentTime === prevState.currentTime &&
+        state.duration === prevState.duration &&
+        state.waveTrack === prevState.waveTrack
+      ) {
+        return;
+      }
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(syncFromStore);
+      }
+    });
+
+    return () => {
+      unsub();
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [isWaveOpen, fallbackDuration]);
 
   if (isWaveOpen) return null;
 
-  const effectiveDuration = duration > 0 ? duration : fallbackDuration;
-  const displayedTime = isDraggingSeek ? dragSeekValue : currentTime;
-  const progressPct =
-    effectiveDuration > 0
-      ? Math.min(100, Math.max(0, (displayedTime / effectiveDuration) * 100))
-      : 0;
+  const paintDrag = (ratio: number) => {
+    const sec = ratio * effectiveDuration;
+    lastWholeSecRef.current = -1;
+    applySeekDom(
+      ratio,
+      sec,
+      fillRef.current,
+      thumbTrackRef.current,
+      elapsedRef.current,
+      barRef.current,
+      lastWholeSecRef
+    );
+  };
 
   return (
     <div className="w-full flex items-center gap-2.5">
-      <span className="text-[11px] tabular-nums text-[#A7A7A7] w-10 text-right">
-        {formatTime(displayedTime)}
+      <span
+        ref={elapsedRef}
+        className="text-[11px] tabular-nums text-[#A7A7A7] w-10 text-right"
+      >
+        0:00
       </span>
       <div
         ref={barRef}
@@ -168,49 +354,51 @@ const DesktopSeekSection: React.FC<{
         onPointerDown={(e) => {
           if (!hasTrack || effectiveDuration <= 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          const ratio = computeBarRatio(e.clientX, barRef.current);
+          isDraggingRef.current = true;
           setIsDraggingSeek(true);
-          setDragSeekValue(ratio * effectiveDuration);
+          paintDrag(computeBarRatio(e.clientX, barRef.current));
         }}
         onPointerMove={(e) => {
-          if (!isDraggingSeek || effectiveDuration <= 0) return;
-          const ratio = computeBarRatio(e.clientX, barRef.current);
-          setDragSeekValue(ratio * effectiveDuration);
+          if (!isDraggingRef.current || effectiveDuration <= 0) return;
+          paintDrag(computeBarRatio(e.clientX, barRef.current));
         }}
         onPointerUp={(e) => {
-          if (!isDraggingSeek) return;
+          if (!isDraggingRef.current) return;
           const ratio = computeBarRatio(e.clientX, barRef.current);
+          isDraggingRef.current = false;
           setIsDraggingSeek(false);
+          paintDrag(ratio);
           seekTo(ratio * effectiveDuration);
         }}
-        onPointerCancel={() => setIsDraggingSeek(false)}
+        onPointerCancel={() => {
+          isDraggingRef.current = false;
+          setIsDraggingSeek(false);
+        }}
         role="slider"
         aria-label="Seek audio position"
         aria-valuemin={0}
         aria-valuemax={Math.round(effectiveDuration)}
-        aria-valuenow={Math.round(displayedTime)}
+        aria-valuenow={0}
         className="group relative flex-1 h-4 flex items-center cursor-pointer touch-none"
       >
         <div className="w-full h-1 rounded-full bg-[#4D4D4D] overflow-hidden">
           <div
-            className="h-full rounded-full bg-white group-hover:bg-[#FF5E4D] transition-colors"
-            style={{
-              width: `${progressPct}%`,
-              backgroundColor: isDraggingSeek ? "#FF5E4D" : undefined,
-            }}
+            ref={fillRef}
+            className="w-full h-full rounded-full bg-[#FF5E4D] origin-left will-change-transform"
+            style={{ transform: "scaleX(0)" }}
           />
         </div>
         <div
-          className="absolute left-0 h-1 rounded-full bg-[#FF5E4D] pointer-events-none"
-          style={{ width: `${progressPct}%` }}
-        />
-        <div
-          className="absolute w-3 h-3 rounded-full bg-white shadow opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none -translate-x-1/2"
-          style={{
-            left: `${progressPct}%`,
-            opacity: isDraggingSeek ? 1 : undefined,
-          }}
-        />
+          ref={thumbTrackRef}
+          className="absolute inset-0 pointer-events-none will-change-transform"
+          style={{ transform: "translate3d(0%, 0, 0)" }}
+        >
+          <div
+            className={`w-3 h-3 rounded-full bg-white shadow pointer-events-none absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 transition-opacity ${
+              isDraggingSeek ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+            }`}
+          />
+        </div>
       </div>
       <span className="text-[11px] tabular-nums text-[#A7A7A7] w-10">
         {formatTime(effectiveDuration)}
@@ -893,7 +1081,7 @@ export const PlayerBar: React.FC = () => {
           }}
           aria-hidden={isKeyboardOpen}
           aria-label="Open full-screen now playing controls"
-          className={`fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom))] left-2 right-2 z-40 md:hidden rounded-lg bg-black/95 border border-white/10 p-2 shadow-2xl overflow-hidden select-none cursor-pointer touch-none ${
+          className={`fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom))] left-2 right-2 z-40 md:hidden rounded-lg bg-black/95 border border-white/10 p-2 shadow-2xl overflow-hidden select-none cursor-pointer touch-none will-change-transform ${
             isKeyboardOpen ? "opacity-0 pointer-events-none" : "opacity-100"
           }`}
         >
@@ -959,7 +1147,7 @@ export const PlayerBar: React.FC = () => {
                 aria-label={isPlaying ? "Pause" : "Play"}
                 className="min-w-[44px] min-h-[44px] flex items-center justify-center"
               >
-                <span className="w-9 h-9 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black flex items-center justify-center shadow-md transition-all">
+                <span className="w-9 h-9 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black flex items-center justify-center shadow-md transition-[transform,background-color]">
                   {isPlaying ? (
                     <Pause size={17} className="fill-black" />
                   ) : (
@@ -992,7 +1180,7 @@ export const PlayerBar: React.FC = () => {
               : "translate3d(0, 100%, 0)",
             transition: "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)",
           }}
-          className="fixed inset-0 z-50 md:hidden bg-gradient-to-b from-[#1E1E1E] via-[#000000] to-[#000000] flex flex-col justify-between px-6 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))] overflow-y-auto overflow-x-hidden xone-modal-scroll overscroll-y-contain select-none"
+          className="fixed inset-0 z-50 md:hidden bg-gradient-to-b from-[#1E1E1E] via-[#000000] to-[#000000] flex flex-col justify-between px-6 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))] overflow-y-auto overflow-x-hidden xone-modal-scroll overscroll-y-contain select-none will-change-transform"
         >
           {/* Top Drag Handle Pill + Header */}
           <div data-np-handle="true">
@@ -1038,7 +1226,7 @@ export const PlayerBar: React.FC = () => {
                 onClick={() => openXoneWave(currentTrack)}
                 title="Play Xone Wave"
                 aria-label="Play Xone Wave"
-                className="inline-flex items-center gap-1.5 bg-white/[0.08] hover:bg-white/[0.14] active:scale-95 border border-white/10 text-zinc-100 rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-all"
+                className="inline-flex items-center gap-1.5 bg-white/[0.08] hover:bg-white/[0.14] active:scale-95 border border-white/10 text-zinc-100 rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-[transform,background-color]"
               >
                 <AudioWaveform size={14} className="shrink-0" />
                 <span>Play Xone Wave</span>
@@ -1063,11 +1251,12 @@ export const PlayerBar: React.FC = () => {
             >
               <div
                 ref={npArtworkRef}
-                className="relative w-full max-w-[320px] aspect-square rounded-xl overflow-hidden shadow-2xl bg-[#141414]"
+                className="relative w-full max-w-[320px] aspect-square rounded-xl overflow-hidden shadow-2xl bg-[#141414] will-change-transform"
               >
                 <TrackArtwork
                   src={currentTrack.thumbnail}
                   alt={currentTrack.title}
+                  loading="eager"
                   iconSize={52}
                   className="w-full h-full object-cover"
                 />
@@ -1088,7 +1277,7 @@ export const PlayerBar: React.FC = () => {
                 data-no-tab-swipe="true"
                 className="min-w-0 flex-1 overflow-hidden"
               >
-                <div ref={npMetaRef}>
+                <div ref={npMetaRef} className="will-change-transform">
                   <h2 className="text-xl font-extrabold text-white truncate">
                     {currentTrack.title}
                   </h2>
@@ -1178,7 +1367,7 @@ export const PlayerBar: React.FC = () => {
                 type="button"
                 onClick={togglePlay}
                 aria-label={isPlaying ? "Pause" : "Play"}
-                className="w-16 h-16 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black flex items-center justify-center shadow-2xl transition-all"
+                className="w-16 h-16 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black flex items-center justify-center shadow-2xl transition-[transform,background-color]"
               >
                 {isPlaying ? (
                   <Pause size={30} className="fill-black" />
@@ -1433,7 +1622,7 @@ export const PlayerBar: React.FC = () => {
               disabled={!currentTrack}
               title={isPlaying ? "Pause (Space)" : "Play (Space)"}
               aria-label={isPlaying ? "Pause" : "Play"}
-              className="w-9 h-9 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] hover:scale-105 active:scale-95 disabled:opacity-40 disabled:hover:scale-100 text-black flex items-center justify-center transition-all shadow-md"
+              className="w-9 h-9 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] hover:scale-105 active:scale-95 disabled:opacity-40 disabled:hover:scale-100 text-black flex items-center justify-center transition-[transform,background-color] shadow-md"
             >
               {isPlaying ? (
                 <Pause size={18} className="fill-black" />

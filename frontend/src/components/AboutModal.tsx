@@ -82,7 +82,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
             type="button"
             onClick={onClose}
             aria-label="Close About Xone"
-            className="min-w-[36px] min-h-[36px] -mr-1 -mt-1 flex items-center justify-center rounded-full text-[#B3B3B3] hover:text-white hover:bg-white/10 active:scale-95 transition-all"
+            className="min-w-[36px] min-h-[36px] -mr-1 -mt-1 flex items-center justify-center rounded-full text-[#B3B3B3] hover:text-white hover:bg-white/10 active:scale-95 transition-[transform,background-color,color]"
           >
             <X size={18} />
           </button>
@@ -96,19 +96,17 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
 
         {/* Creator Credit Card */}
         <div className="pt-1 border-t border-white/10 space-y-2.5">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#B3B3B3]">
-            Created by <span className="text-white">Jai Kishore</span>
-          </p>
+          
 
           <a
-            href="https://github.com/JaiKishore-x17"
+            href="https://github.com/JaiKishore-x17/xone"
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1E1E1E] border border-white/10 hover:border-[#FF5E4D]/60 active:border-[#FF5E4D] active:scale-[0.98] flex items-center justify-between gap-3 text-sm font-medium text-white transition-all"
+            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1E1E1E] border border-white/10 hover:border-[#FF5E4D]/60 active:border-[#FF5E4D] active:scale-[0.98] flex items-center justify-between gap-3 text-sm font-medium text-white transition-[transform,border-color]"
           >
             <span className="flex items-center gap-2.5 min-w-0">
               <Github size={17} className="text-[#FF5E4D] shrink-0" />
-              <span className="truncate">github.com/JaiKishore-x17</span>
+              <span className="truncate">github.com/JaiKishore-x17/xone</span>
             </span>
             <ExternalLink size={15} className="text-[#B3B3B3] shrink-0" />
           </a>
@@ -117,7 +115,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
             type="button"
             disabled={isCheckingUpdate}
             onClick={() => void handleCheckUpdates()}
-            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1E1E1E] border border-white/10 hover:border-[#FF5E4D]/60 active:border-[#FF5E4D] active:scale-[0.98] disabled:opacity-60 flex items-center justify-between gap-3 text-sm font-semibold text-white transition-all"
+            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1E1E1E] border border-white/10 hover:border-[#FF5E4D]/60 active:border-[#FF5E4D] active:scale-[0.98] disabled:opacity-60 flex items-center justify-between gap-3 text-sm font-semibold text-white transition-[transform,border-color]"
           >
             <span className="flex items-center gap-2.5 min-w-0">
               {isCheckingUpdate ? (

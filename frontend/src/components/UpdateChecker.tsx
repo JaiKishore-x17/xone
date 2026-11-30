@@ -470,8 +470,10 @@ export const UpdateChecker: React.FC = () => {
             </div>
             <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
               <div
-                className="h-full rounded-full bg-[#FF5E4D] transition-all duration-150 ease-out"
-                style={{ width: `${downloadProgress}%` }}
+                className="w-full h-full rounded-full bg-[#FF5E4D] origin-left transition-transform duration-150 ease-out will-change-transform"
+                style={{
+                  transform: `scaleX(${Math.min(1, Math.max(0, downloadProgress / 100))})`,
+                }}
               />
             </div>
           </div>
@@ -491,7 +493,7 @@ export const UpdateChecker: React.FC = () => {
             type="button"
             disabled={isDownloading}
             onClick={() => void handleUpdateNow()}
-            className="flex-[1.5] min-h-[46px] px-5 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-[0.98] disabled:opacity-60 text-black text-sm font-extrabold flex items-center justify-center gap-2 shadow-lg transition-all"
+            className="flex-[1.5] min-h-[46px] px-5 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-[0.98] disabled:opacity-60 text-black text-sm font-extrabold flex items-center justify-center gap-2 shadow-lg transition-[transform,background-color]"
           >
             {isDownloading ? (
               <>

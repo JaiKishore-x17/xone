@@ -11,6 +11,7 @@ interface StoredPlaylist {
   name: string;
   description: string;
   cover_color: string;
+  cover_url?: string;
   created_at: string;
   tracks: Track[];
 }
@@ -110,10 +111,12 @@ function formatPlaylist(record: StoredPlaylist, includeTracks: boolean): Playlis
     ...t,
     position: index,
   }));
-  const thumbnails = indexedTracks
+  const trackThumbs = indexedTracks
     .map((t) => t.thumbnail)
     .filter(Boolean)
     .slice(0, 4);
+  const customCover = record.cover_url?.trim();
+  const thumbnails = customCover ? [customCover] : trackThumbs;
 
   const summary: Playlist = {
     id: Number(record.id ?? 0),
@@ -162,6 +165,42 @@ export async function createPlaylist(
     cover_color: coverColor || "#FF5E4D",
     created_at: new Date().toISOString(),
     tracks: [],
+  };
+
+  return withStore(STORE_PLAYLISTS, "readwrite", async (store) => {
+    const id = (await promisifyRequest(store.add(newRecord))) as number;
+    return formatPlaylist({ ...newRecord, id }, true);
+  });
+}
+
+export async function createPlaylistWithTracks(
+  name: string,
+  description: string,
+  coverColor: string,
+  tracks: Track[],
+  coverUrl?: string
+): Promise<Playlist> {
+  const nowIso = new Date().toISOString();
+  const seenIds = new Set<string>();
+  const normalizedTracks: Track[] = [];
+  for (const item of tracks) {
+    const vid = item.video_id?.trim();
+    if (!vid || seenIds.has(vid)) continue;
+    seenIds.add(vid);
+    normalizedTracks.push({
+      ...normalizeTrack(item),
+      position: normalizedTracks.length,
+      added_at: nowIso,
+    });
+  }
+
+  const newRecord: StoredPlaylist = {
+    name: name.trim() || "Imported Playlist",
+    description: description.trim(),
+    cover_color: coverColor || "#FF5E4D",
+    cover_url: coverUrl?.trim() || undefined,
+    created_at: nowIso,
+    tracks: normalizedTracks,
   };
 
   return withStore(STORE_PLAYLISTS, "readwrite", async (store) => {

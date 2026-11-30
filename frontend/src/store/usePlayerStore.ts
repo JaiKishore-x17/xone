@@ -189,6 +189,7 @@ interface PlayerState {
 
   // Modal / UI Feedback
   isNewPlaylistModalOpen: boolean;
+  isImportPlaylistModalOpen: boolean;
   addToPlaylistModalTrack: Track | null;
   waveTrack: Track | null;
   isJamModalOpen: boolean;
@@ -254,6 +255,11 @@ interface PlayerState {
   toggleDownload: (track: Track) => Promise<void>;
   openDownloadsFolder: () => Promise<void>;
   createPlaylist: (name: string, description: string, coverColor: string) => Promise<Playlist>;
+  saveImportedPlaylist: (
+    name: string,
+    tracks: Track[],
+    options?: { description?: string; coverColor?: string; coverUrl?: string }
+  ) => Promise<Playlist>;
   createPlaylistAndAddTrack: (name: string, track: Track, coverColor?: string) => Promise<Playlist>;
   deletePlaylist: (playlistId: number) => Promise<void>;
   addTrackToPlaylist: (playlistId: number, track: Track) => Promise<void>;
@@ -262,6 +268,7 @@ interface PlayerState {
 
   // UI Helpers
   setNewPlaylistModalOpen: (open: boolean) => void;
+  setImportPlaylistModalOpen: (open: boolean) => void;
   openAddToPlaylistModal: (track: Track) => void;
   closeAddToPlaylistModal: () => void;
   openXoneWave: (track?: Track) => void;
@@ -349,6 +356,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   sessionJumpBackIn: initialSessionJumpBackIn,
 
   isNewPlaylistModalOpen: false,
+  isImportPlaylistModalOpen: false,
   addToPlaylistModalTrack: null,
   waveTrack: null,
   isJamModalOpen: false,
@@ -371,6 +379,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   setNewPlaylistModalOpen: (open) => set({ isNewPlaylistModalOpen: open }),
+  setImportPlaylistModalOpen: (open) => set({ isImportPlaylistModalOpen: open }),
   openAddToPlaylistModal: (track) => set({ addToPlaylistModalTrack: track }),
   closeAddToPlaylistModal: () => set({ addToPlaylistModalTrack: null }),
   openXoneWave: (track) => {
@@ -1784,6 +1793,28 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     });
     get().navigate({ type: "playlist", playlistId: created.id });
     get().showToast(`Created playlist "${created.name}"`);
+    return created;
+  },
+
+  saveImportedPlaylist: async (name, tracks, options) => {
+    const created = await api.createPlaylistWithTracks(
+      name,
+      options?.description ?? "",
+      options?.coverColor ?? "#FF5E4D",
+      tracks,
+      options?.coverUrl
+    );
+    const playlists = await api.fetchPlaylists();
+    set({
+      playlists,
+      activePlaylist: created,
+    });
+    get().navigate({ type: "playlist", playlistId: created.id });
+    get().speculativePrefetchTrack(created.tracks?.[0]);
+    const count = created.tracks?.length ?? created.track_count;
+    get().showToast(
+      `Imported ${count} ${count === 1 ? "track" : "tracks"} into "${created.name}"`
+    );
     return created;
   },
 

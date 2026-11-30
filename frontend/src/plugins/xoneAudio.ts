@@ -67,6 +67,10 @@ export interface XoneAudioPlugin {
     videoId: string;
     limit?: number;
   }): Promise<{ tracks: Track[] }>;
+  fetchYoutubePlaylist(options: {
+    playlistId: string;
+    maxTracks?: number;
+  }): Promise<{ title: string; coverUrl: string; tracks: Track[] }>;
   resolveStreamUrl(options: {
     videoId: string;
     forceRefresh?: boolean;

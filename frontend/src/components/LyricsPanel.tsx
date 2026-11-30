@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Mic2, Music2, RefreshCw } from "lucide-react";
 import {
   getLyricsForTrack,
@@ -21,16 +21,9 @@ interface SyncedLyricsViewProps {
 
 const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = React.memo(
   ({ trackKey, lines }) => {
-    const currentTime = usePlayerStore((s) => (s.waveTrack ? 0 : s.currentTime));
-    const seekTo = usePlayerStore((s) => s.seekTo);
-
-    const containerRef = useRef<HTMLDivElement | null>(null);
-    const activeLineRef = useRef<HTMLButtonElement | null>(null);
-    const manualPauseUntilRef = useRef<number>(0);
-
-    const activeIndex = useMemo(() => {
-      if (lines.length === 0) return -1;
-      const targetTime = currentTime + 0.15;
+    const activeIndex = usePlayerStore((s) => {
+      if (s.waveTrack || lines.length === 0) return -1;
+      const targetTime = s.currentTime + 0.15;
       let found = -1;
       for (let i = 0; i < lines.length; i += 1) {
         if (lines[i].time <= targetTime) {
@@ -40,7 +33,12 @@ const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = React.memo(
         }
       }
       return found;
-    }, [lines, currentTime]);
+    });
+    const seekTo = usePlayerStore((s) => s.seekTo);
+
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const activeLineRef = useRef<HTMLButtonElement | null>(null);
+    const manualPauseUntilRef = useRef<number>(0);
 
     useEffect(() => {
       manualPauseUntilRef.current = 0;
@@ -87,7 +85,7 @@ const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = React.memo(
                   ? { textShadow: "0 0 18px rgba(255, 94, 77, 0.55)" }
                   : undefined
               }
-              className={`block w-full text-left text-lg sm:text-xl leading-snug tracking-tight transition-all duration-200 origin-left cursor-pointer py-1 ${
+              className={`block w-full text-left text-lg sm:text-xl leading-snug tracking-tight transition-[transform,opacity,color] duration-200 origin-left cursor-pointer py-1 ${
                 isActive
                   ? "text-white font-bold scale-[1.02] pl-2 border-l-2 border-[#FF5E4D]"
                   : "text-white/35 hover:text-white/65 font-semibold"
@@ -222,7 +220,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = React.memo(
             <button
               type="button"
               onClick={handleRetry}
-              className="mt-1 min-h-[36px] px-4 py-1.5 rounded-full bg-[#1E1E1E] hover:bg-[#282828] active:scale-95 border border-white/10 hover:border-[#FF5E4D]/60 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-all"
+              className="mt-1 min-h-[36px] px-4 py-1.5 rounded-full bg-[#1E1E1E] hover:bg-[#282828] active:scale-95 border border-white/10 hover:border-[#FF5E4D]/60 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-[transform,background-color,border-color]"
             >
               <RefreshCw size={13} className="text-[#FF5E4D]" />
               <span>Retry</span>

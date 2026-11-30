@@ -202,7 +202,7 @@ export const TopBar: React.FC = () => {
             }}
             onChange={(e) => handleInputChange(e.target.value)}
             placeholder="Search music"
-            className="w-full h-11 md:h-10 pl-10 pr-12 md:pr-20 rounded-full bg-[#141414] hover:bg-[#1E1E1E] focus:bg-[#1E1E1E] text-sm text-white placeholder-[#A7A7A7] truncate text-ellipsis border border-transparent focus:border-[#FF5E4D] focus:outline-none transition-all"
+            className="w-full h-11 md:h-10 pl-10 pr-12 md:pr-20 rounded-full bg-[#141414] hover:bg-[#1E1E1E] focus:bg-[#1E1E1E] text-sm text-white placeholder-[#A7A7A7] truncate text-ellipsis border border-transparent focus:border-[#FF5E4D] focus:outline-none transition-colors"
           />
           <div className="absolute right-2 md:right-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
             {isSearching && (

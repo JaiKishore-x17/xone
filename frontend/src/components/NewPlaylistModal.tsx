@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { X } from "lucide-react";
+import { Check, ListMusic, X } from "lucide-react";
 import { usePlayerStore } from "../store/usePlayerStore";
 
 const ACCENT_SWATCHES = [
@@ -51,32 +51,64 @@ export const NewPlaylistModal: React.FC = () => {
   return (
     <div
       data-no-tab-swipe="true"
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center bg-black/85 p-0 sm:p-4 select-none"
       onClick={handleClose}
     >
       <div
-        className="w-full max-w-md rounded-xl bg-[#141414] border border-white/10 shadow-2xl p-6"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Create Playlist"
+        className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-[#0D0D10] border-t sm:border border-white/10 shadow-2xl px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:p-6 will-change-transform"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="text-xl font-bold text-white">Create playlist</h2>
+        <div className="sm:hidden py-1 -mt-1 mb-2">
+          <div className="w-10 h-1 rounded-full bg-white/25 mx-auto" />
+        </div>
+
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-xl font-bold tracking-tight text-white">
+            New playlist
+          </h2>
           <button
             type="button"
             onClick={handleClose}
             aria-label="Close modal"
-            className="p-1.5 rounded-full text-[#B3B3B3] hover:text-white hover:bg-white/10 transition-colors"
+            className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white active:scale-95 transition-[transform,background-color,color]"
           >
-            <X size={20} />
+            <X size={18} />
           </button>
+        </div>
+
+        {/* Live Cover Preview */}
+        <div className="mb-4 rounded-2xl bg-zinc-950/90 border border-white/[0.07] p-3 flex items-center gap-3.5">
+          <div
+            className="w-16 h-16 rounded-xl shrink-0 flex items-center justify-center shadow-lg border border-white/10"
+            style={{
+              background: `linear-gradient(135deg, ${coverColor} 0%, #111114 100%)`,
+            }}
+          >
+            <ListMusic size={24} className="text-white/90" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#FF5E4D]">
+              Playlist Preview
+            </p>
+            <p className="text-base font-bold text-white truncate mt-0.5">
+              {name.trim() || "Untitled Playlist"}
+            </p>
+            <p className="text-xs text-zinc-400 truncate mt-0.5">
+              {description.trim() || "Custom mix"}
+            </p>
+          </div>
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div>
             <label
               htmlFor="xone-playlist-name"
-              className="block text-xs font-semibold text-[#B3B3B3] uppercase tracking-wider mb-1.5"
+              className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-1.5"
             >
-              Name
+              Title
             </label>
             <input
               id="xone-playlist-name"
@@ -87,14 +119,14 @@ export const NewPlaylistModal: React.FC = () => {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Late Night Synth"
-              className="w-full px-3.5 py-2.5 rounded-md bg-[#1E1E1E] text-sm text-white placeholder-[#727272] border border-white/10 focus:border-[#FF5E4D] focus:outline-none"
+              className="w-full px-4 py-3 rounded-2xl bg-zinc-950/90 text-sm text-white placeholder-zinc-500 border border-white/10 focus:border-[#FF5E4D] focus:outline-none transition-colors"
             />
           </div>
 
           <div>
             <label
               htmlFor="xone-playlist-desc"
-              className="block text-xs font-semibold text-[#B3B3B3] uppercase tracking-wider mb-1.5"
+              className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-1.5"
             >
               Description (optional)
             </label>
@@ -104,47 +136,54 @@ export const NewPlaylistModal: React.FC = () => {
               maxLength={300}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Add an optional description..."
-              className="w-full px-3.5 py-2.5 rounded-md bg-[#1E1E1E] text-sm text-white placeholder-[#727272] border border-white/10 focus:border-[#FF5E4D] focus:outline-none resize-none"
+              placeholder="Vibe, mood, or notes..."
+              className="w-full px-4 py-3 rounded-2xl bg-zinc-950/90 text-sm text-white placeholder-zinc-500 border border-white/10 focus:border-[#FF5E4D] focus:outline-none resize-none transition-colors"
             />
           </div>
 
           <div>
-            <span className="block text-xs font-semibold text-[#B3B3B3] uppercase tracking-wider mb-2">
-              Header Accent Gradient
+            <span className="block text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-2.5">
+              Accent Glow
             </span>
-            <div className="flex items-center gap-2.5">
-              {ACCENT_SWATCHES.map((swatch) => (
-                <button
-                  key={swatch}
-                  type="button"
-                  onClick={() => setCoverColor(swatch)}
-                  aria-label={`Select color ${swatch}`}
-                  className={`w-7 h-7 rounded-full transition-transform ${
-                    coverColor === swatch
-                      ? "ring-2 ring-white scale-110"
-                      : "opacity-80 hover:opacity-100"
-                  }`}
-                  style={{ backgroundColor: swatch }}
-                />
-              ))}
+            <div className="flex items-center justify-between gap-2">
+              {ACCENT_SWATCHES.map((swatch) => {
+                const selected = coverColor === swatch;
+                return (
+                  <button
+                    key={swatch}
+                    type="button"
+                    onClick={() => setCoverColor(swatch)}
+                    aria-label={`Select color ${swatch}`}
+                    className={`w-9 h-9 rounded-full flex items-center justify-center transition-transform ${
+                      selected
+                        ? "ring-2 ring-white/90 scale-105"
+                        : "opacity-80 hover:opacity-100 active:scale-95"
+                    }`}
+                    style={{ backgroundColor: swatch }}
+                  >
+                    {selected && (
+                      <Check size={15} className="text-black stroke-[2.75]" />
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <div className="pt-2 flex items-center justify-end gap-3">
+          <div className="pt-2 grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={handleClose}
-              className="px-5 py-2 rounded-full text-sm font-bold text-[#B3B3B3] hover:text-white transition-colors"
+              className="h-11 rounded-full bg-zinc-950 hover:bg-zinc-900 border border-white/10 text-sm font-semibold text-zinc-300 hover:text-white active:scale-95 transition-[transform,background-color,color]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={!name.trim() || submitting}
-              className="px-6 py-2 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] disabled:opacity-40 text-black text-sm font-bold transition-colors"
+              className="h-11 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] disabled:opacity-40 text-black text-sm font-bold active:scale-95 transition-[transform,background-color,opacity]"
             >
-              {submitting ? "Creating..." : "Save"}
+              {submitting ? "Creating..." : "Create Playlist"}
             </button>
           </div>
         </form>

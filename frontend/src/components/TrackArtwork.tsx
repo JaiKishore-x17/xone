@@ -16,7 +16,7 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
   className = "w-full h-full object-cover",
   fallbackClassName = "",
   iconSize = 18,
-  loading,
+  loading = "lazy",
 }) => {
   const cleanSrc = src?.trim() ?? "";
   const [hasError, setHasError] = useState(false);
@@ -42,6 +42,7 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
       src={cleanSrc}
       alt={alt}
       loading={loading}
+      decoding="async"
       onError={() => setHasError(true)}
       className={className}
     />

@@ -368,7 +368,7 @@ export const SwipeableTrackRow: React.FC<SwipeableTrackRowProps> = React.memo(
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchCancel}
         onClickCapture={handleClickCapture}
-        className={`relative overflow-hidden rounded-lg select-none xone-track-row transition-all duration-200 ease-out ${
+        className={`relative overflow-hidden rounded-lg select-none xone-track-row transition-[max-height,opacity] duration-200 ease-out ${
           isCollapsing ? "max-h-0 opacity-0 my-0 py-0" : "max-h-40 opacity-100"
         }`}
       >

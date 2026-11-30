@@ -62,12 +62,7 @@ export const Sidebar: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => {
-            navigate({ type: "search" });
-            window.requestAnimationFrame(() => {
-              document.getElementById("xone-search-input")?.focus();
-            });
-          }}
+          onClick={() => navigate({ type: "search" })}
           className={`flex items-center gap-4 px-3 py-2.5 rounded-md font-semibold text-sm transition-colors relative ${
             activeView.type === "search"
               ? "text-white bg-[#1E1E1E]/70"
@@ -281,7 +276,7 @@ export const Sidebar: React.FC = () => {
                       void deletePlaylist(pl.id);
                     }}
                     title="Delete playlist"
-                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-full text-[#B3B3B3] hover:text-[#FF5E4D] hover:bg-black/40 transition-all"
+                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-full text-[#B3B3B3] hover:text-[#FF5E4D] hover:bg-black/40 transition-[opacity,color,background-color]"
                   >
                     <Trash2 size={14} />
                   </button>

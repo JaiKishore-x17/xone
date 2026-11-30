@@ -5,6 +5,7 @@ import {
   Download,
   FolderOpen,
   Heart,
+  Link2,
   ListMusic,
   ListPlus,
   Loader2,
@@ -81,6 +82,9 @@ export const MainView: React.FC = () => {
   const openDownloadsFolder = usePlayerStore((s) => s.openDownloadsFolder);
   const setNewPlaylistModalOpen = usePlayerStore(
     (s) => s.setNewPlaylistModalOpen
+  );
+  const setImportPlaylistModalOpen = usePlayerStore(
+    (s) => s.setImportPlaylistModalOpen
   );
   const runSearch = usePlayerStore((s) => s.runSearch);
   const selectSearchSuggestion = usePlayerStore(
@@ -199,10 +203,10 @@ export const MainView: React.FC = () => {
       onClick={() => void openDownloadsFolder()}
       aria-label="Open Music/Xone folder"
       className={`${
-        compact ? "min-h-[40px] px-3.5" : "min-h-[44px] px-4 py-2"
-      } rounded-full bg-[#181818] border border-white/10 text-white hover:border-[#FF5E4D] text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0`}
+        compact ? "h-10 px-3.5" : "h-11 px-4"
+      } rounded-full bg-zinc-950/90 hover:bg-zinc-900 active:scale-95 border border-white/10 hover:border-[#FF5E4D]/50 text-zinc-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-[transform,background-color,border-color,color] shrink-0`}
     >
-      <FolderOpen size={compact ? 14 : 16} className="text-[#FF5E4D]" />
+      <FolderOpen size={compact ? 14 : 15} className="text-[#FF5E4D]" />
       <span className={compact ? "hidden sm:inline" : undefined}>Open Folder</span>
     </button>
   );
@@ -264,7 +268,7 @@ export const MainView: React.FC = () => {
               className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 pointer-events-none"
             />
             <span
-              className={`absolute right-2.5 bottom-2.5 w-9 h-9 rounded-full bg-[#FF5E4D] text-black flex items-center justify-center shadow-xl transition-all duration-200 ${
+              className={`absolute right-2.5 bottom-2.5 w-9 h-9 rounded-full bg-[#FF5E4D] text-black flex items-center justify-center shadow-xl transition-[transform,opacity] duration-200 ${
                 isCardActive
                   ? "opacity-100 scale-100"
                   : "opacity-90 md:opacity-0 group-hover:opacity-100 group-active:scale-95"
@@ -295,7 +299,7 @@ export const MainView: React.FC = () => {
       <div
         ref={mainScrollRef}
         style={{ touchAction: "pan-y" }}
-        className="flex-1 overflow-y-auto overflow-x-hidden xone-scroll-y px-4 md:px-6 pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-24 pt-5 bg-[#000000] space-y-7"
+        className="flex-1 overflow-y-auto overflow-x-hidden xone-scroll-y no-scrollbar px-4 md:px-6 pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-24 pt-5 bg-[#000000] space-y-7"
       >
         {/* Minimal Greeting Header */}
         <section>
@@ -326,7 +330,7 @@ export const MainView: React.FC = () => {
                         y: e.clientY,
                       });
                     }}
-                    className="group flex items-center gap-2.5 p-2 rounded-2xl bg-zinc-950/80 hover:bg-zinc-900/90 active:scale-[0.98] border border-white/[0.07] text-left transition-all min-w-0"
+                    className="group flex items-center gap-2.5 p-2 rounded-2xl bg-zinc-950/80 hover:bg-zinc-900/90 active:scale-[0.98] border border-white/[0.07] text-left transition-[transform,background-color] min-w-0"
                   >
                     <div className="w-12 h-12 rounded-xl overflow-hidden bg-zinc-900 shrink-0">
                       <TrackArtwork
@@ -357,7 +361,7 @@ export const MainView: React.FC = () => {
                   key={`playlist-${pl.id}`}
                   type="button"
                   onClick={() => navigate({ type: "playlist", playlistId: pl.id })}
-                  className="group flex items-center gap-2.5 p-2 rounded-2xl bg-zinc-950/80 hover:bg-zinc-900/90 active:scale-[0.98] border border-white/[0.07] text-left transition-all min-w-0"
+                  className="group flex items-center gap-2.5 p-2 rounded-2xl bg-zinc-950/80 hover:bg-zinc-900/90 active:scale-[0.98] border border-white/[0.07] text-left transition-[transform,background-color] min-w-0"
                 >
                   <div
                     className="w-12 h-12 rounded-xl overflow-hidden shrink-0 flex items-center justify-center"
@@ -421,7 +425,7 @@ export const MainView: React.FC = () => {
                   disabled={isRefreshingMadeForYou}
                   aria-label="Refresh Made For You"
                   title="Refresh Made For You"
-                  className="w-8 h-8 rounded-full bg-zinc-950/80 hover:bg-zinc-900 border border-white/10 flex items-center justify-center text-zinc-300 hover:text-white active:scale-95 transition-all disabled:opacity-50"
+                  className="w-8 h-8 rounded-full bg-zinc-950/80 hover:bg-zinc-900 border border-white/10 flex items-center justify-center text-zinc-300 hover:text-white active:scale-95 transition-[transform,background-color,color] disabled:opacity-50"
                 >
                   <RefreshCw
                     size={14}
@@ -439,7 +443,7 @@ export const MainView: React.FC = () => {
                     onClick={() =>
                       playTrack(madeForYouTracks[0], madeForYouTracks)
                     }
-                    className="px-3.5 py-1.5 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black text-xs font-semibold inline-flex items-center gap-1.5 shadow-lg transition-all"
+                    className="px-3.5 py-1.5 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black text-xs font-semibold inline-flex items-center gap-1.5 shadow-lg transition-[transform,background-color]"
                   >
                     <Play size={13} className="fill-black" />
                     <span>Play All</span>
@@ -508,11 +512,8 @@ export const MainView: React.FC = () => {
             </p>
             <button
               type="button"
-              onClick={() => {
-                navigate({ type: "search" });
-                searchInputRef.current?.focus();
-              }}
-              className="mt-6 px-5 py-2.5 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] text-black text-sm font-semibold flex items-center gap-2 active:scale-95 transition"
+              onClick={() => navigate({ type: "search" })}
+              className="mt-6 px-5 py-2.5 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] text-black text-sm font-semibold flex items-center gap-2 active:scale-95 transition-transform"
             >
               <Search size={16} />
               <span>Search Music</span>
@@ -543,21 +544,31 @@ export const MainView: React.FC = () => {
           searchTouchStartYRef.current = null;
         }}
         style={{ touchAction: "pan-y" }}
-        className="flex-1 overflow-y-auto overflow-x-hidden xone-scroll-y px-4 md:px-6 pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-24 pt-5 bg-[#000000] space-y-6"
+        className="flex-1 overflow-y-auto overflow-x-hidden xone-scroll-y no-scrollbar px-4 md:px-6 pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-24 pt-5 bg-[#000000] space-y-6"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
             Your Library
           </h1>
-          <button
-            type="button"
-            onClick={() => setNewPlaylistModalOpen(true)}
-            className="min-h-[40px] px-4 py-2 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black text-xs font-bold flex items-center gap-1.5 shadow-lg transition-all shrink-0"
-          >
-            <Plus size={15} />
-            <span>New Playlist</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setImportPlaylistModalOpen(true)}
+              className="min-h-[40px] px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-white/10 text-white text-xs font-medium flex items-center gap-1.5 transition-[transform,background-color] shrink-0"
+            >
+              <Link2 size={14} className="text-[#FF5E4D]" />
+              <span>Import</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setNewPlaylistModalOpen(true)}
+              className="min-h-[40px] px-4 py-2 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black text-xs font-bold flex items-center gap-1.5 shadow-lg transition-[transform,background-color] shrink-0"
+            >
+              <Plus size={15} />
+              <span>New Playlist</span>
+            </button>
+          </div>
         </div>
 
         {/* Quick Collection Grid: Liked Songs & Active Queue */}
@@ -565,7 +576,7 @@ export const MainView: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate({ type: "likes" })}
-            className="flex items-center gap-3 p-3.5 rounded-2xl bg-zinc-950/80 hover:bg-zinc-900/90 active:scale-[0.98] border border-white/[0.07] text-left transition-all min-w-0"
+            className="flex items-center gap-3 p-3.5 rounded-2xl bg-zinc-950/80 hover:bg-zinc-900/90 active:scale-[0.98] border border-white/[0.07] text-left transition-[transform,background-color] min-w-0"
           >
             <div
               className="w-10 h-10 rounded-xl shrink-0 flex items-center justify-center shadow-md"
@@ -589,7 +600,7 @@ export const MainView: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate({ type: "queue" })}
-            className="flex items-center gap-3 p-3.5 rounded-2xl bg-zinc-950/80 hover:bg-zinc-900/90 active:scale-[0.98] border border-white/[0.07] text-left transition-all min-w-0"
+            className="flex items-center gap-3 p-3.5 rounded-2xl bg-zinc-950/80 hover:bg-zinc-900/90 active:scale-[0.98] border border-white/[0.07] text-left transition-[transform,background-color] min-w-0"
           >
             <div className="w-10 h-10 rounded-xl shrink-0 bg-[#FF5E4D]/15 text-[#FF5E4D] flex items-center justify-center">
               <ListMusic size={18} />
@@ -636,7 +647,7 @@ export const MainView: React.FC = () => {
                   onClick={() =>
                     playTrack(downloadedTracks[0], downloadedTracks)
                   }
-                  className="px-3.5 py-2 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black text-xs font-bold flex items-center gap-1.5 transition-all shrink-0"
+                  className="px-3.5 py-2 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black text-xs font-bold flex items-center gap-1.5 transition-[transform,background-color] shrink-0"
                 >
                   <Play size={13} className="fill-black" />
                   <span>Play All</span>
@@ -673,7 +684,7 @@ export const MainView: React.FC = () => {
               {playlists.map((pl) => (
                 <div
                   key={pl.id}
-                  className="flex items-center gap-2 p-2.5 rounded-2xl bg-zinc-950/80 hover:bg-zinc-900/90 border border-white/[0.07] transition-all min-w-0"
+                  className="xone-track-row flex items-center gap-2 p-2.5 rounded-2xl bg-zinc-950/80 hover:bg-zinc-900/90 border border-white/[0.07] transition-colors min-w-0"
                 >
                   <button
                     type="button"
@@ -728,7 +739,7 @@ export const MainView: React.FC = () => {
                     type="button"
                     onClick={() => void deletePlaylist(pl.id)}
                     aria-label={`Delete ${pl.name}`}
-                    className="w-9 h-9 flex items-center justify-center rounded-full text-zinc-500 hover:text-[#FF5E4D] hover:bg-white/10 active:scale-95 transition-all shrink-0"
+                    className="w-9 h-9 flex items-center justify-center rounded-full text-zinc-500 hover:text-[#FF5E4D] hover:bg-white/10 active:scale-95 transition-[transform,background-color,color] shrink-0"
                   >
                     <Trash2 size={16} />
                   </button>
@@ -752,7 +763,7 @@ export const MainView: React.FC = () => {
               <button
                 type="button"
                 onClick={clearListeningHistory}
-                className="px-3 py-1.5 rounded-full bg-zinc-950/80 hover:bg-zinc-900 active:scale-95 border border-white/10 text-xs font-semibold text-zinc-300 hover:text-[#FF5E4D] transition-all shrink-0"
+                className="px-3 py-1.5 rounded-full bg-zinc-950/80 hover:bg-zinc-900 active:scale-95 border border-white/10 text-xs font-semibold text-zinc-300 hover:text-[#FF5E4D] transition-[transform,background-color,color] shrink-0"
               >
                 Clear History
               </button>
@@ -780,7 +791,7 @@ export const MainView: React.FC = () => {
                           playTrack(track, recentlyPlayedTracks);
                         }
                       }}
-                      className="flex items-center gap-3 px-3 py-2.5 hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors cursor-pointer"
+                      className="xone-track-row flex items-center gap-3 px-3 py-2.5 hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors cursor-pointer"
                     >
                       <div className="w-11 h-11 rounded-xl overflow-hidden bg-zinc-900 shrink-0">
                         <TrackArtwork
@@ -812,7 +823,7 @@ export const MainView: React.FC = () => {
                           removeHistoryTrack(track.video_id);
                         }}
                         aria-label={`Remove ${track.title} from listening history`}
-                        className="w-9 h-9 flex items-center justify-center rounded-full text-zinc-500 hover:text-[#FF5E4D] hover:bg-white/10 active:scale-95 transition-all shrink-0"
+                        className="w-9 h-9 flex items-center justify-center rounded-full text-zinc-500 hover:text-[#FF5E4D] hover:bg-white/10 active:scale-95 transition-[transform,background-color,color] shrink-0"
                       >
                         <X size={16} />
                       </button>
@@ -858,7 +869,7 @@ export const MainView: React.FC = () => {
         onTouchCancel={() => {
           searchTouchStartYRef.current = null;
         }}
-        className="flex-1 overflow-y-auto overflow-x-hidden xone-scroll-y px-4 md:px-6 pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-24 pt-5 bg-[#000000]"
+        className="flex-1 overflow-y-auto overflow-x-hidden xone-scroll-y no-scrollbar px-4 md:px-6 pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-24 pt-5 bg-[#000000]"
       >
         {visibleSuggestions.length > 0 && (
           <div
@@ -873,7 +884,7 @@ export const MainView: React.FC = () => {
                   dismissSearchKeyboard();
                   selectSearchSuggestion(chip);
                 }}
-                className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#141414] hover:bg-[#1E1E1E] active:scale-95 border border-white/10 hover:border-[#FF5E4D]/50 text-xs font-semibold text-zinc-200 hover:text-white whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all"
+                className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#141414] hover:bg-[#1E1E1E] active:scale-95 border border-white/10 hover:border-[#FF5E4D]/50 text-xs font-semibold text-zinc-200 hover:text-white whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-[transform,background-color,border-color,color]"
               >
                 <Search size={12} className="text-[#FF5E4D] shrink-0" />
                 <span>{chip}</span>
@@ -995,7 +1006,7 @@ export const MainView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void runSearch(searchQuery)}
-                  className="min-h-[42px] px-5 py-2 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black text-xs font-extrabold inline-flex items-center gap-1.5 transition-all"
+                  className="min-h-[42px] px-5 py-2 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black text-xs font-extrabold inline-flex items-center gap-1.5 transition-[transform,background-color]"
                 >
                   <RefreshCw size={14} />
                   <span>Retry</span>
@@ -1015,7 +1026,7 @@ export const MainView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void runSearch(searchQuery)}
-                className="min-h-[40px] px-5 py-2 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black text-xs font-extrabold inline-flex items-center gap-1.5 transition-all"
+                className="min-h-[40px] px-5 py-2 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black text-xs font-extrabold inline-flex items-center gap-1.5 transition-[transform,background-color]"
               >
                 <RefreshCw size={14} />
                 <span>Retry</span>
@@ -1084,7 +1095,7 @@ export const MainView: React.FC = () => {
                         playTrack(topResult);
                       }}
                       aria-label={isTopPlaying ? "Pause top result" : "Play top result"}
-                      className={`absolute right-5 bottom-5 w-12 h-12 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] hover:scale-105 text-black flex items-center justify-center shadow-2xl transition-all duration-200 ${
+                      className={`absolute right-5 bottom-5 w-12 h-12 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] hover:scale-105 text-black flex items-center justify-center shadow-2xl transition-[transform,opacity,background-color] duration-200 ${
                         isTopPlaying
                           ? "opacity-100 translate-y-0"
                           : "opacity-100 md:opacity-0 translate-y-0 md:translate-y-2 md:group-hover:opacity-100 md:group-hover:translate-y-0"
@@ -1176,7 +1187,7 @@ export const MainView: React.FC = () => {
     );
 
     const viewTitle = isDownloadsView ? "Downloaded" : "Liked Songs";
-    const viewBadge = isDownloadsView ? "Offline Library" : "Playlist";
+    const viewBadge = isDownloadsView ? "Offline Library" : "Collection";
     const viewLead = isDownloadsView
       ? "Available offline"
       : "Your favorite tracks";
@@ -1184,16 +1195,17 @@ export const MainView: React.FC = () => {
     return (
       <div
         ref={mainScrollRef}
-        className="flex-1 overflow-y-auto overflow-x-hidden xone-scroll-y pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-24"
+        className="flex-1 overflow-y-auto overflow-x-hidden xone-scroll-y no-scrollbar pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-24 bg-[#000000]"
         style={{
-          background:
-            "linear-gradient(180deg, rgba(255,94,77,0.45) 0%, rgba(110,20,16,0.35) 210px, #000000 360px, #000000 100%)",
+          backgroundImage: isDownloadsView
+            ? "radial-gradient(ellipse 85% 320px at 50% 0%, rgba(255,94,77,0.28) 0%, rgba(255,94,77,0.08) 48%, #000000 100%)"
+            : "radial-gradient(ellipse 85% 320px at 50% 0%, rgba(255,94,77,0.32) 0%, rgba(158,27,18,0.12) 48%, #000000 100%)",
         }}
       >
-        {/* Header (compact & centered on mobile, left-aligned row on desktop) */}
-        <div className="px-4 md:px-6 pt-6 md:pt-8 pb-4 md:pb-6 flex flex-col items-center text-center md:flex-row md:items-end md:text-left gap-4 md:gap-6">
+        {/* Modern Obsidian Hero Header */}
+        <div className="px-4 md:px-6 pt-7 md:pt-8 pb-5 flex flex-col items-center text-center md:flex-row md:items-end md:text-left gap-5 md:gap-6">
           <div
-            className="w-36 h-36 sm:w-44 sm:h-44 md:w-52 md:h-52 rounded-lg shadow-2xl shrink-0 flex items-center justify-center"
+            className="w-44 h-44 sm:w-48 sm:h-48 md:w-52 md:h-52 rounded-2xl border border-white/10 shadow-[0_24px_60px_rgba(0,0,0,0.75)] shrink-0 flex items-center justify-center"
             style={{
               background: isDownloadsView
                 ? "linear-gradient(135deg, #FF5E4D 0%, #FF7466 45%, #8A1E15 100%)"
@@ -1203,124 +1215,153 @@ export const MainView: React.FC = () => {
             {heroIcon}
           </div>
           <div className="min-w-0 w-full">
-            <p className="text-[11px] md:text-xs font-bold uppercase tracking-widest text-white/90">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white/[0.07] border border-white/10 text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-200">
               {viewBadge}
-            </p>
-            <h1 className="text-2xl sm:text-4xl md:text-6xl font-black tracking-tight text-white mt-1 md:mt-2">
+            </span>
+            <h1 className="text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-white mt-2.5">
               {viewTitle}
             </h1>
-            <p className="text-xs md:text-sm text-white/80 mt-2 md:mt-3 font-medium">
+            <p className="text-xs sm:text-sm text-zinc-300 mt-2.5 font-medium">
               {viewLead} • {tracks.length}{" "}
               {tracks.length === 1 ? "song" : "songs"}
-              {totalSecs > 0 ? `, ${formatTotalDuration(totalSecs)}` : ""}
+              {totalSecs > 0 ? ` • ${formatTotalDuration(totalSecs)}` : ""}
             </p>
           </div>
         </div>
 
-        {/* Action Bar */}
-        <div className="px-4 md:px-6 py-3 md:py-4 flex flex-wrap items-center justify-center md:justify-start gap-3 md:gap-4">
-          <button
-            type="button"
-            disabled={tracks.length === 0}
-            onClick={() => {
-              if (tracks.length > 0) {
-                playTrack(tracks[0], tracks);
-              }
-            }}
-            aria-label={`Play ${viewTitle}`}
-            className={
-              isDownloadsView
-                ? "min-h-[44px] px-6 py-2.5 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] hover:scale-105 disabled:opacity-40 disabled:hover:scale-100 text-black text-sm font-bold flex items-center gap-2 shadow-xl transition-all"
-                : "w-14 h-14 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] hover:scale-105 disabled:opacity-40 disabled:hover:scale-100 text-black flex items-center justify-center shadow-xl transition-all"
-            }
-          >
-            {isPlayingCollection ? (
-              <Pause size={isDownloadsView ? 20 : 26} className="fill-black" />
-            ) : (
-              <Play
-                size={isDownloadsView ? 20 : 26}
-                className={isDownloadsView ? "fill-black" : "fill-black ml-1"}
-              />
-            )}
-            {isDownloadsView && <span>Play All</span>}
-          </button>
-
-          {isDownloadsView && renderOpenFolderButton(false)}
-
-          <button
-            type="button"
-            onClick={toggleShuffle}
-            title="Toggle Shuffle"
-            aria-label="Toggle Shuffle"
-            className={`min-w-[44px] min-h-[44px] flex items-center justify-center p-2 transition-colors ${
-              shuffle ? "text-[#FF5E4D]" : "text-[#B3B3B3] hover:text-white"
-            }`}
-          >
-            <Shuffle size={24} />
-          </button>
-
-          {/* Header Triple-Dot (⋮) Collection Menu */}
-          <div className="relative" ref={collectionMenuRef}>
+        {/* Modern Pill Action Bar */}
+        <div className="px-4 md:px-6 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               disabled={tracks.length === 0}
-              onClick={() => setCollectionMenuOpen((v) => !v)}
-              aria-label={`More options for ${viewTitle}`}
-              title={`More options for ${viewTitle}`}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#B3B3B3] hover:text-white hover:bg-white/10 disabled:opacity-40 transition-colors"
+              onClick={() => {
+                if (tracks.length > 0) {
+                  playTrack(tracks[0], tracks);
+                }
+              }}
+              aria-label={`Play ${viewTitle}`}
+              className="h-12 px-7 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 disabled:opacity-40 text-black text-sm font-bold inline-flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(255,94,77,0.28)] transition-[transform,background-color,opacity]"
             >
-              <MoreVertical size={22} />
+              {isPlayingCollection ? (
+                <>
+                  <Pause size={17} className="fill-black" />
+                  <span>Pause</span>
+                </>
+              ) : (
+                <>
+                  <Play size={17} className="fill-black" />
+                  <span>Play</span>
+                </>
+              )}
             </button>
 
-            {collectionMenuOpen && (
-              <div className="absolute right-0 md:left-0 md:right-auto top-full mt-1.5 z-40 w-60 rounded-xl bg-[#1E1E1E] border border-white/10 shadow-2xl py-1.5 text-sm text-white select-none">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCollectionMenuOpen(false);
-                    void addTracksToQueue(tracks);
-                  }}
-                  className="w-full min-h-[44px] px-3.5 py-2 flex items-center gap-3 hover:bg-white/10 active:bg-white/10 text-left transition-colors"
-                >
-                  {jamState.active ? (
-                    <Radio size={17} className="text-[#FF5E4D] shrink-0" />
-                  ) : (
-                    <ListPlus size={17} className="text-[#FF5E4D] shrink-0" />
+            <button
+              type="button"
+              onClick={toggleShuffle}
+              title="Toggle Shuffle"
+              aria-label="Toggle Shuffle"
+              className={`h-12 px-4 rounded-full border text-sm font-semibold inline-flex items-center justify-center gap-2 active:scale-95 transition-[transform,background-color,border-color,color] ${
+                shuffle
+                  ? "bg-[#FF5E4D]/15 border-[#FF5E4D]/50 text-[#FF5E4D]"
+                  : "bg-zinc-950/90 hover:bg-zinc-900 border-white/10 text-zinc-200 hover:text-white"
+              }`}
+            >
+              <Shuffle size={17} />
+              <span>Shuffle</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {isDownloadsView && renderOpenFolderButton(true)}
+
+            {/* Header Overflow (⋮) Collection Menu */}
+            <div className="relative" ref={collectionMenuRef}>
+              <button
+                type="button"
+                disabled={tracks.length === 0 && !isDownloadsView}
+                onClick={() => setCollectionMenuOpen((v) => !v)}
+                aria-label={`More options for ${viewTitle}`}
+                title={`More options for ${viewTitle}`}
+                className="w-11 h-11 rounded-full bg-zinc-950/90 hover:bg-zinc-900 active:scale-95 border border-white/10 text-zinc-300 hover:text-white disabled:opacity-40 flex items-center justify-center transition-[transform,background-color,color]"
+              >
+                <MoreVertical size={19} />
+              </button>
+
+              {collectionMenuOpen && (
+                <div className="absolute right-0 top-full mt-2 z-40 w-60 rounded-2xl bg-[#111114] border border-white/10 shadow-2xl py-1.5 text-sm text-white select-none">
+                  <button
+                    type="button"
+                    disabled={tracks.length === 0}
+                    onClick={() => {
+                      setCollectionMenuOpen(false);
+                      void addTracksToQueue(tracks);
+                    }}
+                    className="w-full min-h-[44px] px-3.5 py-2 flex items-center gap-3 hover:bg-white/[0.06] active:bg-white/10 disabled:opacity-40 text-left transition-colors"
+                  >
+                    {jamState.active ? (
+                      <Radio size={17} className="text-[#FF5E4D] shrink-0" />
+                    ) : (
+                      <ListPlus size={17} className="text-[#FF5E4D] shrink-0" />
+                    )}
+                    <span className="font-semibold">
+                      {isDownloadsView
+                        ? jamState.active
+                          ? "Add Downloaded to Jam"
+                          : "Add Downloaded to queue"
+                        : jamState.active
+                          ? "Add Liked Songs to Jam"
+                          : "Add Liked Songs to queue"}
+                    </span>
+                  </button>
+                  {isDownloadsView && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCollectionMenuOpen(false);
+                        void openDownloadsFolder();
+                      }}
+                      className="w-full min-h-[44px] px-3.5 py-2 flex items-center gap-3 hover:bg-white/[0.06] active:bg-white/10 text-left transition-colors"
+                    >
+                      <FolderOpen size={17} className="text-zinc-300 shrink-0" />
+                      <span className="font-semibold">Open Music/Xone folder</span>
+                    </button>
                   )}
-                  <span className="font-semibold">
-                    {isDownloadsView
-                      ? jamState.active
-                        ? "Add Downloaded to Jam"
-                        : "Add Downloaded to queue"
-                      : jamState.active
-                        ? "Add Liked Songs to Jam"
-                        : "Add Liked Songs to queue"}
-                  </span>
-                </button>
-              </div>
-            )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Tracks Table */}
-        <div className="px-2 md:px-6">
+        <div className="px-2 md:px-6 mt-2">
           {tracks.length === 0 ? (
-            <div className="mx-2 md:mx-0 rounded-xl bg-[#141414]/90 p-8 md:p-10 text-center mt-4">
-              {isDownloadsView ? (
-                <Download size={36} className="mx-auto text-[#FF5E4D] mb-3" />
-              ) : (
-                <Heart size={36} className="mx-auto text-[#FF5E4D] mb-3" />
-              )}
-              <p className="text-lg font-bold text-white">
+            <div className="mx-2 md:mx-0 mt-2 rounded-3xl bg-zinc-950/85 border border-white/[0.07] px-6 py-10 text-center flex flex-col items-center">
+              <div className="w-14 h-14 rounded-full bg-white/[0.04] border border-white/10 flex items-center justify-center mb-4">
+                {isDownloadsView ? (
+                  <Download size={24} className="text-[#FF5E4D]" />
+                ) : (
+                  <Heart size={24} className="text-[#FF5E4D]" />
+                )}
+              </div>
+              <p className="text-base font-semibold text-white tracking-tight">
                 {isDownloadsView
                   ? "No downloaded tracks yet"
                   : "Songs you like will appear here"}
               </p>
-              <p className="text-sm text-[#B3B3B3] mt-1">
+              <p className="text-sm text-zinc-400 max-w-[260px] mt-1.5 leading-relaxed">
                 {isDownloadsView
                   ? "Tap the download icon on any track to listen completely offline."
                   : "Tap the heart icon on any track to save it to your library."}
               </p>
+              <button
+                type="button"
+                onClick={() => navigate({ type: "search" })}
+                className="mt-5 h-11 px-6 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black text-sm font-semibold inline-flex items-center gap-2 transition-[transform,background-color]"
+              >
+                <Search size={15} />
+                <span>Find Songs</span>
+              </button>
             </div>
           ) : (
             <>
@@ -1376,15 +1417,15 @@ export const MainView: React.FC = () => {
     return (
       <div
         ref={mainScrollRef}
-        className="flex-1 overflow-y-auto overflow-x-hidden xone-scroll-y pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-24"
+        className="flex-1 overflow-y-auto overflow-x-hidden xone-scroll-y no-scrollbar pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-24 bg-[#000000]"
         style={{
-          background: `linear-gradient(180deg, ${accent}66 0%, ${accent}22 210px, #000000 360px, #000000 100%)`,
+          backgroundImage: `radial-gradient(ellipse 85% 320px at 50% 0%, ${accent}38 0%, ${accent}14 48%, #000000 100%)`,
         }}
       >
-        {/* Dynamic Gradient Playlist Header (compact & centered on mobile) */}
-        <div className="px-4 md:px-6 pt-6 md:pt-8 pb-4 md:pb-6 flex flex-col items-center text-center md:flex-row md:items-end md:text-left gap-4 md:gap-6">
+        {/* Modern Obsidian Hero Header */}
+        <div className="px-4 md:px-6 pt-7 md:pt-8 pb-5 flex flex-col items-center text-center md:flex-row md:items-end md:text-left gap-5 md:gap-6">
           <div
-            className="w-36 h-36 sm:w-44 sm:h-44 md:w-52 md:h-52 rounded-lg shadow-2xl shrink-0 overflow-hidden flex items-center justify-center"
+            className="w-44 h-44 sm:w-48 sm:h-48 md:w-52 md:h-52 rounded-2xl border border-white/10 shadow-[0_24px_60px_rgba(0,0,0,0.75)] shrink-0 overflow-hidden flex items-center justify-center"
             style={{
               background:
                 playlist.thumbnails.length === 0
@@ -1399,6 +1440,7 @@ export const MainView: React.FC = () => {
                     key={idx}
                     src={thumb}
                     alt=""
+                    loading="eager"
                     iconSize={26}
                     className="w-full h-full object-cover"
                   />
@@ -1408,6 +1450,7 @@ export const MainView: React.FC = () => {
               <TrackArtwork
                 src={playlist.thumbnails[0]}
                 alt={playlist.name}
+                loading="eager"
                 iconSize={48}
                 className="w-full h-full object-cover"
               />
@@ -1417,27 +1460,27 @@ export const MainView: React.FC = () => {
           </div>
 
           <div className="min-w-0 w-full">
-            <p className="text-[11px] md:text-xs font-bold uppercase tracking-widest text-white/90">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white/[0.07] border border-white/10 text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-200">
               Playlist
-            </p>
-            <h1 className="text-2xl sm:text-4xl md:text-6xl font-black tracking-tight text-white mt-1 md:mt-2 truncate">
+            </span>
+            <h1 className="text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-white mt-2.5 line-clamp-2">
               {playlist.name}
             </h1>
             {playlist.description && (
-              <p className="text-xs md:text-sm text-white/75 mt-1.5 md:mt-2 line-clamp-2">
+              <p className="text-xs sm:text-sm text-zinc-400 mt-1.5 max-w-md line-clamp-2 mx-auto md:mx-0">
                 {playlist.description}
               </p>
             )}
-            <p className="text-xs md:text-sm text-white/80 mt-2 md:mt-3 font-medium">
+            <p className="text-xs sm:text-sm text-zinc-300 mt-2.5 font-medium">
               {tracks.length} {tracks.length === 1 ? "song" : "songs"}
               {totalSecs > 0 ? ` • ${formatTotalDuration(totalSecs)}` : ""}
             </p>
           </div>
         </div>
 
-        {/* Action Bar */}
-        <div className="px-4 md:px-6 py-3 md:py-4 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4 md:gap-5">
+        {/* Modern Pill Action Bar */}
+        <div className="px-4 md:px-6 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               disabled={tracks.length === 0}
@@ -1447,12 +1490,18 @@ export const MainView: React.FC = () => {
                 }
               }}
               aria-label={`Play ${playlist.name}`}
-              className="w-14 h-14 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] hover:scale-105 disabled:opacity-40 disabled:hover:scale-100 text-black flex items-center justify-center shadow-xl transition-all"
+              className="h-12 px-7 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 disabled:opacity-40 text-black text-sm font-bold inline-flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(255,94,77,0.28)] transition-[transform,background-color,opacity]"
             >
               {isPlayingThisPlaylist ? (
-                <Pause size={26} className="fill-black" />
+                <>
+                  <Pause size={17} className="fill-black" />
+                  <span>Pause</span>
+                </>
               ) : (
-                <Play size={26} className="fill-black ml-1" />
+                <>
+                  <Play size={17} className="fill-black" />
+                  <span>Play</span>
+                </>
               )}
             </button>
 
@@ -1461,98 +1510,103 @@ export const MainView: React.FC = () => {
               onClick={toggleShuffle}
               title="Toggle Shuffle"
               aria-label="Toggle Shuffle"
-              className={`min-w-[44px] min-h-[44px] flex items-center justify-center p-2 transition-colors ${
-                shuffle ? "text-[#FF5E4D]" : "text-[#B3B3B3] hover:text-white"
+              className={`h-12 px-4 rounded-full border text-sm font-semibold inline-flex items-center justify-center gap-2 active:scale-95 transition-[transform,background-color,border-color,color] ${
+                shuffle
+                  ? "bg-[#FF5E4D]/15 border-[#FF5E4D]/50 text-[#FF5E4D]"
+                  : "bg-zinc-950/90 hover:bg-zinc-900 border-white/10 text-zinc-200 hover:text-white"
               }`}
             >
-              <Shuffle size={24} />
+              <Shuffle size={17} />
+              <span>Shuffle</span>
             </button>
 
-            <span className="hidden md:inline text-xs text-[#B3B3B3]">
-              Drag rows or use arrows to reorder tracks
+            <span className="hidden lg:inline text-xs text-zinc-500 ml-2">
+              Drag rows or use arrows to reorder
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            {/* Header Triple-Dot (⋮) Playlist Menu */}
-            <div className="relative" ref={collectionMenuRef}>
-              <button
-                type="button"
-                onClick={() => setCollectionMenuOpen((v) => !v)}
-                aria-label={`More options for ${playlist.name}`}
-                title={`More options for ${playlist.name}`}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#B3B3B3] hover:text-white hover:bg-white/10 transition-colors"
-              >
-                <MoreVertical size={22} />
-              </button>
-
-              {collectionMenuOpen && (
-                <div className="absolute right-0 top-full mt-1.5 z-40 w-60 rounded-xl bg-[#1E1E1E] border border-white/10 shadow-2xl py-1.5 text-sm text-white select-none">
-                  <button
-                    type="button"
-                    disabled={tracks.length === 0}
-                    onClick={() => {
-                      setCollectionMenuOpen(false);
-                      void addTracksToQueue(tracks);
-                    }}
-                    className="w-full min-h-[44px] px-3.5 py-2 flex items-center gap-3 hover:bg-white/10 active:bg-white/10 disabled:opacity-40 text-left transition-colors"
-                  >
-                    {jamState.active ? (
-                      <Radio size={17} className="text-[#FF5E4D] shrink-0" />
-                    ) : (
-                      <ListPlus size={17} className="text-[#FF5E4D] shrink-0" />
-                    )}
-                    <span className="font-semibold">
-                      {jamState.active
-                        ? "Add playlist to Jam"
-                        : "Add playlist to queue"}
-                    </span>
-                  </button>
-                  <div className="my-1 border-t border-white/10" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCollectionMenuOpen(false);
-                      void deletePlaylist(playlist.id);
-                    }}
-                    className="w-full min-h-[44px] px-3.5 py-2 flex items-center gap-3 hover:bg-white/10 active:bg-white/10 text-left text-[#FF5E4D] transition-colors"
-                  >
-                    <Trash2 size={16} className="shrink-0" />
-                    <span className="font-semibold">Delete playlist</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
+          {/* Single Overflow Menu (Queue / Add Songs / Delete) */}
+          <div className="relative shrink-0" ref={collectionMenuRef}>
             <button
               type="button"
-              onClick={() => void deletePlaylist(playlist.id)}
-              className="min-h-[44px] md:min-h-0 flex items-center gap-1.5 px-4 md:px-3.5 py-2 md:py-1.5 rounded-full bg-black/40 hover:bg-[#1E1E1E] text-xs font-semibold text-[#B3B3B3] hover:text-[#FF5E4D] transition-colors shrink-0"
+              onClick={() => setCollectionMenuOpen((v) => !v)}
+              aria-label={`More options for ${playlist.name}`}
+              title={`More options for ${playlist.name}`}
+              className="w-11 h-11 rounded-full bg-zinc-950/90 hover:bg-zinc-900 active:scale-95 border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center transition-[transform,background-color,color]"
             >
-              <Trash2 size={15} />
-              <span>Delete</span>
-              <span className="hidden sm:inline">Playlist</span>
+              <MoreVertical size={19} />
             </button>
+
+            {collectionMenuOpen && (
+              <div className="absolute right-0 top-full mt-2 z-40 w-60 rounded-2xl bg-[#111114] border border-white/10 shadow-2xl py-1.5 text-sm text-white select-none">
+                <button
+                  type="button"
+                  disabled={tracks.length === 0}
+                  onClick={() => {
+                    setCollectionMenuOpen(false);
+                    void addTracksToQueue(tracks);
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2 flex items-center gap-3 hover:bg-white/[0.06] active:bg-white/10 disabled:opacity-40 text-left transition-colors"
+                >
+                  {jamState.active ? (
+                    <Radio size={17} className="text-[#FF5E4D] shrink-0" />
+                  ) : (
+                    <ListPlus size={17} className="text-[#FF5E4D] shrink-0" />
+                  )}
+                  <span className="font-semibold">
+                    {jamState.active
+                      ? "Add playlist to Jam"
+                      : "Add playlist to queue"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCollectionMenuOpen(false);
+                    navigate({ type: "search" });
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2 flex items-center gap-3 hover:bg-white/[0.06] active:bg-white/10 text-left transition-colors"
+                >
+                  <Plus size={17} className="text-zinc-300 shrink-0" />
+                  <span className="font-semibold">Add songs</span>
+                </button>
+                <div className="my-1 border-t border-white/10" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCollectionMenuOpen(false);
+                    void deletePlaylist(playlist.id);
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2 flex items-center gap-3 hover:bg-white/[0.06] active:bg-white/10 text-left text-[#FF5E4D] transition-colors"
+                >
+                  <Trash2 size={16} className="shrink-0" />
+                  <span className="font-semibold">Delete playlist</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Reorderable Track List */}
-        <div className="px-2 md:px-6">
+        <div className="px-2 md:px-6 mt-2">
           {tracks.length === 0 ? (
-            <div className="mx-2 md:mx-0 rounded-xl bg-[#141414]/90 p-8 md:p-10 text-center mt-4">
-              <ListMusic size={36} className="mx-auto text-[#FF5E4D] mb-3" />
-              <p className="text-lg font-bold text-white">
-                This playlist is currently empty
+            <div className="mx-2 md:mx-0 mt-2 rounded-3xl bg-zinc-950/85 border border-white/[0.07] px-6 py-10 text-center flex flex-col items-center">
+              <div className="w-14 h-14 rounded-full bg-white/[0.04] border border-white/10 flex items-center justify-center mb-4">
+                <ListMusic size={24} className="text-[#FF5E4D]" />
+              </div>
+              <p className="text-base font-semibold text-white tracking-tight">
+                No tracks yet
               </p>
-              <p className="text-sm text-[#B3B3B3] mt-1">
-                Search for songs and tap &hellip; or + to add tracks.
+              <p className="text-sm text-zinc-400 max-w-[260px] mt-1.5 leading-relaxed">
+                Search for songs and tap Add to Playlist to build this mix.
               </p>
               <button
                 type="button"
                 onClick={() => navigate({ type: "search" })}
-                className="mt-4 min-h-[44px] px-6 py-2 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] text-black text-xs font-bold transition-colors"
+                className="mt-5 h-11 px-6 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] active:scale-95 text-black text-sm font-semibold inline-flex items-center gap-2 transition-[transform,background-color]"
               >
-                Find Songs
+                <Search size={15} />
+                <span>Find Songs</span>
               </button>
             </div>
           ) : (
@@ -1627,7 +1681,7 @@ export const MainView: React.FC = () => {
   return (
     <div
       ref={mainScrollRef}
-      className="flex-1 overflow-y-auto overflow-x-hidden xone-modal-scroll overscroll-y-contain px-4 md:px-6 pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-24 pt-6 bg-[#000000]"
+      className="flex-1 overflow-y-auto overflow-x-hidden xone-modal-scroll no-scrollbar overscroll-y-contain px-4 md:px-6 pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-24 pt-6 bg-[#000000]"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div className="flex items-center gap-3">
@@ -1796,7 +1850,7 @@ export const MainView: React.FC = () => {
                           removeFromQueue(absoluteIdx, track.queueItemId)
                         }
                         aria-label="Remove from queue"
-                        className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 flex items-center justify-center p-2 md:p-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 rounded-full text-[#B3B3B3] hover:text-[#FF5E4D] transition-all shrink-0"
+                        className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 flex items-center justify-center p-2 md:p-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 rounded-full text-[#B3B3B3] hover:text-[#FF5E4D] transition-[opacity,color] shrink-0"
                       >
                         <X size={16} />
                       </button>

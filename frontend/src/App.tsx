@@ -3,6 +3,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { AddToPlaylistModal } from "./components/AddToPlaylistModal";
 import { AudioEngine } from "./components/AudioEngine";
+import { ImportPlaylistModal } from "./components/ImportPlaylistModal";
 import { JamModal } from "./components/JamModal";
 import { MainView } from "./components/MainView";
 import { MobileBottomNav } from "./components/MobileBottomNav";
@@ -43,6 +44,9 @@ export const App: React.FC = () => {
   const isJamModalOpen = usePlayerStore((s) => s.isJamModalOpen);
   const isMobilePlayerExpanded = usePlayerStore((s) => s.isMobilePlayerExpanded);
   const isNewPlaylistModalOpen = usePlayerStore((s) => s.isNewPlaylistModalOpen);
+  const isImportPlaylistModalOpen = usePlayerStore(
+    (s) => s.isImportPlaylistModalOpen
+  );
   const addToPlaylistModalTrack = usePlayerStore((s) => s.addToPlaylistModalTrack);
   const isLyricsOpen = usePlayerStore((s) => s.isLyricsOpen);
   const isAboutModalOpen = usePlayerStore((s) => s.isAboutModalOpen);
@@ -73,6 +77,7 @@ export const App: React.FC = () => {
       isLyricsOpen ||
       isJamModalOpen ||
       isNewPlaylistModalOpen ||
+      isImportPlaylistModalOpen ||
       addToPlaylistModalTrack ||
       isAboutModalOpen
     ) {
@@ -87,6 +92,7 @@ export const App: React.FC = () => {
     activeView.type,
     addToPlaylistModalTrack,
     isAboutModalOpen,
+    isImportPlaylistModalOpen,
     isJamModalOpen,
     isLyricsOpen,
     isMobilePlayerExpanded,
@@ -112,6 +118,10 @@ export const App: React.FC = () => {
       // 2. Context menu / Modals / Lyrics / Full-screen Now Playing sheet
       if (document.body.dataset.xoneContextMenuOpen === "true") {
         window.dispatchEvent(new CustomEvent("xone:dismiss-menus"));
+        return;
+      }
+      if (state.isImportPlaylistModalOpen) {
+        state.setImportPlaylistModalOpen(false);
         return;
       }
       if (state.isNewPlaylistModalOpen) {
@@ -208,7 +218,7 @@ export const App: React.FC = () => {
     let baselineWidth =
       window.visualViewport?.width ?? window.innerWidth;
     let nativeKeyboardActive = false;
-    let focusRecheckTimers: number[] = [];
+    let viewportRafId: number | null = null;
 
     const isTextInputFocused = (): boolean => {
       const el = document.activeElement as HTMLElement | null;
@@ -241,17 +251,31 @@ export const App: React.FC = () => {
 
       const nextOpen =
         nativeKeyboardActive || shrunkRelativeToWindow || shrunkWhileFocused;
-      setKeyboardOpen(nextOpen);
+      if (usePlayerStore.getState().isKeyboardOpen !== nextOpen) {
+        setKeyboardOpen(nextOpen);
+      }
+    };
+
+    const scheduleViewportSync = () => {
+      if (viewportRafId !== null) return;
+      viewportRafId = window.requestAnimationFrame(() => {
+        viewportRafId = null;
+        syncFromViewport();
+      });
     };
 
     const handleKeyboardShow = () => {
       nativeKeyboardActive = true;
-      if (mounted) setKeyboardOpen(true);
+      if (mounted && !usePlayerStore.getState().isKeyboardOpen) {
+        setKeyboardOpen(true);
+      }
     };
 
     const handleKeyboardHide = () => {
       nativeKeyboardActive = false;
-      if (mounted) setKeyboardOpen(false);
+      if (mounted && usePlayerStore.getState().isKeyboardOpen) {
+        setKeyboardOpen(false);
+      }
     };
 
     const handleFocusIn = (e: FocusEvent) => {
@@ -259,12 +283,7 @@ export const App: React.FC = () => {
       if (!target) return;
       const tag = target.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable) {
-        syncFromViewport();
-        focusRecheckTimers.forEach((id) => window.clearTimeout(id));
-        focusRecheckTimers = [
-          window.setTimeout(syncFromViewport, 150),
-          window.setTimeout(syncFromViewport, 350),
-        ];
+        scheduleViewportSync();
       }
     };
 
@@ -272,11 +291,13 @@ export const App: React.FC = () => {
       window.setTimeout(() => {
         if (!mounted) return;
         if (!isTextInputFocused() && !nativeKeyboardActive) {
-          setKeyboardOpen(false);
+          if (usePlayerStore.getState().isKeyboardOpen) {
+            setKeyboardOpen(false);
+          }
         } else {
-          syncFromViewport();
+          scheduleViewportSync();
         }
-      }, 90);
+      }, 60);
     };
 
     window.addEventListener("keyboardWillShow", handleKeyboardShow);
@@ -285,8 +306,8 @@ export const App: React.FC = () => {
     window.addEventListener("keyboardDidHide", handleKeyboardHide);
     window.addEventListener("focusin", handleFocusIn);
     window.addEventListener("focusout", handleFocusOut);
-    window.visualViewport?.addEventListener("resize", syncFromViewport);
-    window.addEventListener("resize", syncFromViewport);
+    window.visualViewport?.addEventListener("resize", scheduleViewportSync);
+    window.addEventListener("resize", scheduleViewportSync);
 
     const pluginHandles: Array<Promise<PluginListenerHandle>> = [];
     if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("Keyboard")) {
@@ -300,15 +321,17 @@ export const App: React.FC = () => {
 
     return () => {
       mounted = false;
-      focusRecheckTimers.forEach((id) => window.clearTimeout(id));
+      if (viewportRafId !== null) {
+        window.cancelAnimationFrame(viewportRafId);
+      }
       window.removeEventListener("keyboardWillShow", handleKeyboardShow);
       window.removeEventListener("keyboardDidShow", handleKeyboardShow);
       window.removeEventListener("keyboardWillHide", handleKeyboardHide);
       window.removeEventListener("keyboardDidHide", handleKeyboardHide);
       window.removeEventListener("focusin", handleFocusIn);
       window.removeEventListener("focusout", handleFocusOut);
-      window.visualViewport?.removeEventListener("resize", syncFromViewport);
-      window.removeEventListener("resize", syncFromViewport);
+      window.visualViewport?.removeEventListener("resize", scheduleViewportSync);
+      window.removeEventListener("resize", scheduleViewportSync);
       pluginHandles.forEach((p) => {
         void p.then((h) => h.remove()).catch(() => {});
       });
@@ -358,6 +381,7 @@ export const App: React.FC = () => {
   const isAnyBlockingModalOpen = () =>
     isMobilePlayerExpanded ||
     isNewPlaylistModalOpen ||
+    isImportPlaylistModalOpen ||
     Boolean(addToPlaylistModalTrack) ||
     Boolean(waveTrack) ||
     isJamModalOpen ||
@@ -425,10 +449,10 @@ export const App: React.FC = () => {
           <div
             className={
               tabTransition === "from-right"
-                ? "flex-1 min-h-0 flex flex-col transition-none translate-x-5 opacity-0"
+                ? "flex-1 min-h-0 flex flex-col transition-none translate-x-5 opacity-0 will-change-transform transform-gpu"
                 : tabTransition === "from-left"
-                  ? "flex-1 min-h-0 flex flex-col transition-none -translate-x-5 opacity-0"
-                  : "flex-1 min-h-0 flex flex-col transition-all duration-200 ease-out translate-x-0 opacity-100"
+                  ? "flex-1 min-h-0 flex flex-col transition-none -translate-x-5 opacity-0 will-change-transform transform-gpu"
+                  : "flex-1 min-h-0 flex flex-col transition-[transform,opacity] duration-200 ease-out translate-x-0 opacity-100 will-change-transform transform-gpu"
             }
           >
             <MainView />
@@ -444,6 +468,7 @@ export const App: React.FC = () => {
 
       {/* Modals & Toast */}
       <NewPlaylistModal />
+      <ImportPlaylistModal />
       <AddToPlaylistModal />
       <JamModal />
       <UpdateChecker />
@@ -459,7 +484,7 @@ export const App: React.FC = () => {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-10 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-full bg-zinc-900/85 backdrop-blur-md border border-white/15 text-zinc-100 text-xs font-medium shadow-2xl pointer-events-none whitespace-nowrap"
+          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-10 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-full bg-[#0A0A0D]/95 border border-white/10 text-zinc-100 text-xs font-medium shadow-2xl pointer-events-none whitespace-nowrap"
         >
           Press back again to exit
         </div>

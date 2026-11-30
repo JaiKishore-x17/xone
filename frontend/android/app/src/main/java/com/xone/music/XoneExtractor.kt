@@ -160,6 +160,24 @@ object XoneExtractor {
             get() = (if (track.album.isNotBlank()) 2 else 0) + (if (hasGoogleArt) 1 else 0)
     }
 
+    data class ExtractedPlaylist(
+        val title: String,
+        val coverUrl: String,
+        val tracks: List<ExtractedTrack>
+    ) {
+        fun toJSObject(): JSObject {
+            val obj = JSObject()
+            obj.put("title", title)
+            obj.put("coverUrl", coverUrl)
+            val arr = JSArray()
+            for (t in tracks) {
+                arr.put(t.toJSObject())
+            }
+            obj.put("tracks", arr)
+            return obj
+        }
+    }
+
     data class SearchPayload(
         val topResult: ExtractedTrack?,
         val songs: List<ExtractedTrack>,
@@ -530,6 +548,267 @@ object XoneExtractor {
         }
 
         return filterRankAndDeduplicate(candidates, query = "", limit = limit)
+    }
+
+    fun fetchYoutubePlaylist(playlistId: String, maxTracks: Int = 200): ExtractedPlaylist {
+        val rawId = playlistId.trim()
+        if (rawId.isEmpty()) {
+            throw IOException("Missing YouTube playlist ID")
+        }
+
+        val browseId = if (
+            rawId.startsWith("VL") ||
+            rawId.startsWith("MPRE") ||
+            rawId.startsWith("OLAK")
+        ) {
+            rawId
+        } else {
+            "VL$rawId"
+        }
+
+        var root = postInnertube("browse", JSONObject().put("browseId", browseId))
+        var (title, coverUrl) = extractPlaylistMeta(root)
+
+        val tracks = ArrayList<ExtractedTrack>()
+        val seenIds = HashSet<String>()
+
+        var page = 0
+        var nextRoot: JSONObject? = root
+        while (nextRoot != null && tracks.size < maxTracks && page < 5) {
+            val renderers = ArrayList<JSONObject>()
+            collectMusicResponsiveRenderers(nextRoot, renderers)
+            for (renderer in renderers) {
+                val candidate = parseSearchItemRenderer(renderer) ?: continue
+                val vid = candidate.track.videoId
+                if (vid.isBlank() || !seenIds.add(vid)) continue
+                tracks.add(candidate.track)
+                if (tracks.size >= maxTracks) break
+            }
+
+            if (tracks.size >= maxTracks) break
+            val contToken = findContinuationToken(nextRoot)
+            if (contToken.isNullOrBlank()) break
+            page += 1
+            nextRoot = postInnertube("browse", JSONObject().put("continuation", contToken))
+        }
+
+        if (tracks.isEmpty()) {
+            val webRoot = postYoutubeWebBrowse(browseId)
+            val (webTitle, webCover) = extractPlaylistMeta(webRoot)
+            if (title.isBlank()) title = webTitle
+            if (coverUrl.isBlank()) coverUrl = webCover
+
+            val videoRenderers = ArrayList<JSONObject>()
+            collectByKey(webRoot, "playlistVideoRenderer", videoRenderers)
+            for (vr in videoRenderers) {
+                val parsed = parsePlaylistVideoRenderer(vr) ?: continue
+                if (seenIds.add(parsed.videoId)) {
+                    tracks.add(parsed)
+                    if (tracks.size >= maxTracks) break
+                }
+            }
+        }
+
+        if (tracks.isEmpty()) {
+            throw IOException("Playlist is private, empty, or unavailable.")
+        }
+
+        val resolvedCover = coverUrl.ifBlank {
+            tracks.firstOrNull { it.thumbnail.isNotBlank() }?.thumbnail.orEmpty()
+        }
+        val resolvedTitle = title.ifBlank { "Imported Playlist" }
+
+        return ExtractedPlaylist(
+            title = resolvedTitle,
+            coverUrl = resolvedCover,
+            tracks = tracks
+        )
+    }
+
+    private fun extractPlaylistMeta(root: JSONObject): Pair<String, String> {
+        var title = ""
+        var coverUrl = ""
+
+        val headerKeys = listOf(
+            "musicEditablePlaylistDetailHeaderRenderer",
+            "musicDetailHeaderRenderer",
+            "musicResponsiveHeaderRenderer",
+            "playlistHeaderRenderer",
+            "microformatDataRenderer"
+        )
+
+        for (key in headerKeys) {
+            val found = ArrayList<JSONObject>()
+            collectByKey(root, key, found)
+            val node = found.firstOrNull() ?: continue
+
+            if (title.isBlank()) {
+                val rawTitle = readRunsText(node.optJSONObject("title"))
+                    .ifBlank { node.optString("title").trim() }
+                if (rawTitle.isNotBlank()) {
+                    title = rawTitle
+                        .removeSuffix(" - YouTube Music")
+                        .removeSuffix(" - YouTube")
+                        .trim()
+                }
+            }
+
+            if (coverUrl.isBlank()) {
+                val thumbs = node.optJSONObject("thumbnail")
+                    ?.optJSONObject("musicThumbnailRenderer")
+                    ?.optJSONObject("thumbnail")
+                    ?.optJSONArray("thumbnails")
+                    ?: node.optJSONObject("thumbnail")
+                        ?.optJSONObject("croppedSquareThumbnailRenderer")
+                        ?.optJSONObject("thumbnail")
+                        ?.optJSONArray("thumbnails")
+                    ?: node.optJSONObject("thumbnail")
+                        ?.optJSONArray("thumbnails")
+                    ?: node.optJSONObject("playlistHeaderBanner")
+                        ?.optJSONObject("heroPlaylistThumbnailRenderer")
+                        ?.optJSONObject("thumbnail")
+                        ?.optJSONArray("thumbnails")
+                if (thumbs != null && thumbs.length() > 0) {
+                    coverUrl = selectAndUpgradeThumbnail(thumbs, "").first
+                }
+            }
+
+            if (title.isNotBlank() && coverUrl.isNotBlank()) break
+        }
+
+        return title to coverUrl
+    }
+
+    private fun readRunsText(obj: JSONObject?): String {
+        if (obj == null) return ""
+        val simple = obj.optString("simpleText").trim()
+        if (simple.isNotEmpty()) return simple
+        val runs = obj.optJSONArray("runs") ?: return ""
+        val sb = StringBuilder()
+        for (i in 0 until runs.length()) {
+            sb.append(runs.optJSONObject(i)?.optString("text").orEmpty())
+        }
+        return sb.toString().trim()
+    }
+
+    private fun findContinuationToken(node: Any?): String? {
+        when (node) {
+            is JSONObject -> {
+                val nextCont = node.optJSONObject("nextContinuationData")
+                    ?.optString("continuation")
+                    ?.trim()
+                if (!nextCont.isNullOrEmpty()) return nextCont
+
+                val contCmd = node.optJSONObject("continuationCommand")
+                    ?.optString("token")
+                    ?.trim()
+                if (!contCmd.isNullOrEmpty()) return contCmd
+
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    val found = findContinuationToken(node.opt(keys.next()))
+                    if (!found.isNullOrEmpty()) return found
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    val found = findContinuationToken(node.opt(i))
+                    if (!found.isNullOrEmpty()) return found
+                }
+            }
+        }
+        return null
+    }
+
+    private fun collectByKey(node: Any?, targetKey: String, out: MutableList<JSONObject>) {
+        when (node) {
+            is JSONObject -> {
+                val hit = node.optJSONObject(targetKey)
+                if (hit != null) {
+                    out.add(hit)
+                }
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    collectByKey(node.opt(keys.next()), targetKey, out)
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    collectByKey(node.opt(i), targetKey, out)
+                }
+            }
+        }
+    }
+
+    private fun postYoutubeWebBrowse(browseId: String): JSONObject {
+        val body = JSONObject().apply {
+            put(
+                "context",
+                JSONObject().put(
+                    "client",
+                    JSONObject()
+                        .put("clientName", "WEB")
+                        .put("clientVersion", "2.20241106.01.00")
+                        .put("hl", "en")
+                        .put("gl", "US")
+                )
+            )
+            put("browseId", browseId)
+        }
+
+        val request = Request.Builder()
+            .url("https://www.youtube.com/youtubei/v1/browse?prettyPrint=false")
+            .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .header("Content-Type", "application/json")
+            .header("User-Agent", OkHttpDownloader.USER_AGENT)
+            .header("Origin", "https://www.youtube.com")
+            .header("Referer", "https://www.youtube.com/")
+            .build()
+
+        innertubeClient.newCall(request).execute().use { res ->
+            val responseText = res.body?.string() ?: ""
+            if (!res.isSuccessful || responseText.isEmpty()) {
+                throw IOException("YouTube playlist returned HTTP ${res.code}")
+            }
+            return JSONObject(responseText)
+        }
+    }
+
+    private fun parsePlaylistVideoRenderer(renderer: JSONObject): ExtractedTrack? {
+        val videoId = renderer.optString("videoId").trim()
+        if (videoId.isEmpty()) return null
+        val title = readRunsText(renderer.optJSONObject("title"))
+        if (title.isEmpty() || title == "[Deleted video]" || title == "[Private video]") {
+            return null
+        }
+        val artist = readRunsText(renderer.optJSONObject("shortBylineText"))
+            .removeSuffix(" - Topic")
+            .trim()
+            .ifEmpty { "Unknown Artist" }
+
+        val lengthSec = renderer.optString("lengthSeconds").toIntOrNull() ?: 0
+        var durationStr = readRunsText(renderer.optJSONObject("lengthText"))
+        val durationSeconds = if (lengthSec > 0) lengthSec else parseDurationSeconds(durationStr)
+        if (durationStr.isEmpty() && durationSeconds > 0) {
+            durationStr = "${durationSeconds / 60}:${(durationSeconds % 60).toString().padStart(2, '0')}"
+        }
+        if (durationStr.isEmpty()) durationStr = "0:00"
+
+        val thumbs = renderer.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+        val (thumbUrl, _) = selectAndUpgradeThumbnail(thumbs, videoId)
+
+        return ExtractedTrack(
+            videoId = videoId,
+            title = title,
+            artist = artist,
+            artists = listOf(artist),
+            album = "",
+            albumId = null,
+            thumbnail = thumbUrl,
+            duration = durationStr,
+            durationSeconds = durationSeconds,
+            videoType = "MUSIC_VIDEO_TYPE_ATV"
+        )
     }
 
     private fun postInnertube(endpoint: String, extraPayload: JSONObject): JSONObject {

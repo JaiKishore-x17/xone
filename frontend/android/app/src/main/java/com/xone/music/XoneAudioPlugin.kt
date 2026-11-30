@@ -576,6 +576,25 @@ class XoneAudioPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun fetchYoutubePlaylist(call: PluginCall) {
+        val playlistId = call.getString("playlistId")?.trim().orEmpty()
+        val maxTracks = (call.data.opt("maxTracks") as? Number)?.toInt() ?: 200
+        if (playlistId.isEmpty()) {
+            call.reject("Missing playlistId")
+            return
+        }
+
+        ioExecutor.execute {
+            try {
+                val playlist = XoneExtractor.fetchYoutubePlaylist(playlistId, maxTracks)
+                call.resolve(playlist.toJSObject())
+            } catch (ex: Exception) {
+                call.reject(ex.localizedMessage ?: "Failed to fetch YouTube playlist", ex)
+            }
+        }
+    }
+
+    @PluginMethod
     fun resolveStreamUrl(call: PluginCall) {
         val videoId = XonePlaybackService.sanitizeVideoId(
             call.getString("videoId") ?: call.getString("trackId")

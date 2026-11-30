@@ -103,7 +103,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
           playlistId,
         });
       }}
-      className={`group flex md:grid md:grid-cols-[36px_minmax(0,2.2fr)_minmax(0,1.2fr)_168px] items-center gap-3 px-2 md:px-3 py-1.5 md:py-2 rounded-md transition-colors ${
+      className={`group xone-track-row flex md:grid md:grid-cols-[36px_minmax(0,2.2fr)_minmax(0,1.2fr)_168px] items-center gap-3 px-2 md:px-3 py-1.5 md:py-2 rounded-md transition-colors ${
         isDragOver
           ? "border-t-2 border-[#FF5E4D] bg-[#1E1E1E]"
           : isActive
@@ -245,7 +245,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
                 ? "Remove download"
                 : "Download track"
           }
-          className={`min-w-[40px] min-h-[44px] md:min-w-0 md:min-h-0 flex items-center justify-center p-1.5 md:p-1 rounded-full transition-all ${
+          className={`min-w-[40px] min-h-[44px] md:min-w-0 md:min-h-0 flex items-center justify-center p-1.5 md:p-1 rounded-full transition-opacity ${
             isDownloading || isDownloaded
               ? "opacity-100"
               : "opacity-100 md:opacity-0 md:group-hover:opacity-100"
@@ -263,7 +263,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
           type="button"
           onClick={() => void toggleLike(track)}
           aria-label={isLiked ? "Unlike track" : "Like track"}
-          className={`min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 flex items-center justify-center p-2 md:p-1 rounded-full transition-all ${
+          className={`min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 flex items-center justify-center p-2 md:p-1 rounded-full transition-[opacity,color] ${
             isLiked
               ? "opacity-100 text-[#FF5E4D]"
               : "opacity-100 md:opacity-0 md:group-hover:opacity-100 text-[#B3B3B3] hover:text-white"
@@ -279,7 +279,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
             onClick={() => setDropdownOpen((v) => !v)}
             title="Add to playlist"
             aria-label="Add to playlist"
-            className="opacity-0 group-hover:opacity-100 p-1 rounded-full text-[#B3B3B3] hover:text-[#FF5E4D] transition-all"
+            className="opacity-0 group-hover:opacity-100 p-1 rounded-full text-[#B3B3B3] hover:text-[#FF5E4D] transition-[opacity,color]"
           >
             <Plus size={16} />
           </button>
@@ -332,7 +332,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
             });
           }}
           aria-label="More options"
-          className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 flex items-center justify-center p-2 md:p-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 rounded-full text-[#B3B3B3] hover:text-white transition-all"
+          className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 flex items-center justify-center p-2 md:p-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 rounded-full text-[#B3B3B3] hover:text-white transition-[opacity,color]"
         >
           <MoreHorizontal size={18} />
         </button>

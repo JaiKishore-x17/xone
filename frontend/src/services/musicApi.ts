@@ -184,6 +184,31 @@ export async function createPlaylist(
   });
 }
 
+export async function createPlaylistWithTracks(
+  name: string,
+  description: string,
+  coverColor: string,
+  tracks: Track[],
+  coverUrl?: string
+): Promise<Playlist> {
+  if (isNativePlatform()) {
+    return localLibrary.createPlaylistWithTracks(
+      name,
+      description,
+      coverColor,
+      tracks,
+      coverUrl
+    );
+  }
+  const created = await createPlaylist(name, description, coverColor);
+  let latest = created;
+  for (const track of tracks) {
+    const res = await addTrackToPlaylist(created.id, track);
+    latest = res.playlist;
+  }
+  return latest;
+}
+
 export async function deletePlaylist(playlistId: number): Promise<void> {
   if (isNativePlatform()) {
     await localLibrary.deletePlaylist(playlistId);

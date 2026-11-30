@@ -23,7 +23,7 @@ export const MobileBottomNav: React.FC = () => {
     <nav
       aria-label="Mobile Navigation"
       aria-hidden={isKeyboardOpen}
-      className={`fixed bottom-0 left-0 right-0 z-40 h-[calc(3.5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-black/95 border-t border-white/10 flex md:hidden items-center justify-around px-2 select-none transition-all duration-150 ease-out ${
+      className={`fixed bottom-0 left-0 right-0 z-40 h-[calc(3.5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-black/95 border-t border-white/10 flex md:hidden items-center justify-around px-2 select-none transition-[transform,opacity] duration-150 ease-out will-change-transform transform-gpu ${
         isKeyboardOpen
           ? "translate-y-[140%] opacity-0 pointer-events-none"
           : "translate-y-0 opacity-100"
@@ -48,9 +48,6 @@ export const MobileBottomNav: React.FC = () => {
         onClick={() => {
           setJamModalOpen(false);
           navigate({ type: "search" });
-          window.requestAnimationFrame(() => {
-            document.getElementById("xone-search-input")?.focus();
-          });
         }}
         className={`min-h-[44px] min-w-[56px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
           isSearch ? "text-[#FF5E4D]" : "text-[#B3B3B3] hover:text-white"

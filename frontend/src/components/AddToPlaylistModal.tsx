@@ -271,9 +271,9 @@ export const AddToPlaylistModal: React.FC = () => {
         if (!busy) closeModal();
       }}
       style={{
-        backgroundColor: `rgba(0, 0, 0, ${sheetEntered ? 0.78 : 0})`,
+        backgroundColor: `rgba(0, 0, 0, ${sheetEntered ? 0.86 : 0})`,
       }}
-      className="fixed inset-0 z-[115] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 select-none transition-colors duration-200 ease-out"
+      className="fixed inset-0 z-[115] flex items-end sm:items-center justify-center p-0 sm:p-4 select-none transition-[background-color] duration-200 ease-out"
     >
       <div
         ref={sheetRef}
@@ -288,7 +288,7 @@ export const AddToPlaylistModal: React.FC = () => {
             : "translate3d(0, 100%, 0)",
           transition: "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)",
         }}
-        className="w-full sm:max-w-md max-h-[82vh] overflow-y-auto xone-modal-scroll overscroll-y-contain rounded-t-2xl sm:rounded-2xl bg-[#141414] border-t sm:border border-white/10 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:p-5 shadow-2xl touch-pan-y"
+        className="w-full sm:max-w-md max-h-[82vh] overflow-y-auto xone-modal-scroll no-scrollbar overscroll-y-contain rounded-t-3xl sm:rounded-3xl bg-[#0D0D10] border-t sm:border border-white/10 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:p-5 shadow-2xl touch-pan-y will-change-transform"
       >
         {/* Mobile Drag Handle */}
         <div
@@ -301,68 +301,68 @@ export const AddToPlaylistModal: React.FC = () => {
         {/* Header with Target Track Preview */}
         <div
           data-playlist-sheet-handle="true"
-          className="flex items-center gap-3 pb-3 border-b border-white/10"
+          className="flex items-center gap-3 pb-3.5 border-b border-white/[0.07]"
         >
           <TrackArtwork
             src={track.thumbnail}
             alt={track.title}
             iconSize={18}
-            className="w-11 h-11 rounded object-cover shrink-0 bg-black"
+            className="w-11 h-11 rounded-xl object-cover shrink-0 bg-black"
           />
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#FF5E4D]">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#FF5E4D]">
               Add to Playlist
             </p>
             <p className="text-sm font-bold text-white truncate">
               {track.title}
             </p>
-            <p className="text-xs text-[#B3B3B3] truncate">{track.artist}</p>
+            <p className="text-xs text-zinc-400 truncate">{track.artist}</p>
           </div>
           <button
             type="button"
             disabled={busy}
             onClick={closeModal}
             aria-label="Close Add to Playlist"
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#B3B3B3] hover:text-white hover:bg-white/10 transition-colors shrink-0"
+            className="w-9 h-9 flex items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white active:scale-95 transition-[transform,background-color,color] shrink-0"
           >
-            <X size={20} />
+            <X size={18} />
           </button>
         </div>
 
         {/* Quick + New Playlist Toggle / Inline Form */}
-        <div className="pt-3 pb-2">
+        <div className="pt-3.5 pb-2.5">
           {!creatingNew ? (
             <button
               type="button"
               disabled={busy}
               onClick={() => setCreatingNew(true)}
-              className="w-full min-h-[52px] px-3 py-2 rounded-xl bg-[#1E1E1E] hover:bg-[#262626] border border-[#FF5E4D]/35 flex items-center gap-3 text-left transition-colors"
+              className="w-full min-h-[54px] px-3 py-2.5 rounded-2xl bg-zinc-950/90 hover:bg-zinc-900 border border-[#FF5E4D]/30 flex items-center gap-3 text-left active:scale-[0.99] transition-[transform,background-color]"
             >
-              <div className="w-10 h-10 rounded-lg bg-[#FF5E4D]/15 text-[#FF5E4D] flex items-center justify-center shrink-0">
-                <Plus size={20} />
+              <div className="w-10 h-10 rounded-xl bg-[#FF5E4D]/15 text-[#FF5E4D] flex items-center justify-center shrink-0">
+                <Plus size={19} />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-[#FF5E4D]">
-                  + New Playlist
+                <p className="text-sm font-semibold text-[#FF5E4D]">
+                  New Playlist
                 </p>
-                <p className="text-[11px] text-[#B3B3B3]">
-                  Create a playlist and add this song now
+                <p className="text-xs text-zinc-400">
+                  Create a playlist and add this song
                 </p>
               </div>
             </button>
           ) : (
             <form
               onSubmit={(e) => void handleCreateAndAdd(e)}
-              className="rounded-xl bg-[#1A1A1A] border border-white/10 p-3.5 space-y-3"
+              className="rounded-2xl bg-zinc-950/95 border border-white/10 p-3.5 space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-[#FF5E4D]">
+                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#FF5E4D]">
                   New Playlist
                 </span>
                 <button
                   type="button"
                   onClick={() => setCreatingNew(false)}
-                  className="text-xs font-semibold text-[#B3B3B3] hover:text-white"
+                  className="text-xs font-semibold text-zinc-400 hover:text-white"
                 >
                   Cancel
                 </button>
@@ -376,31 +376,38 @@ export const AddToPlaylistModal: React.FC = () => {
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="Playlist name..."
-                className="w-full h-11 px-3 rounded-lg bg-[#0D0D0D] text-sm text-white placeholder-[#727272] border border-white/10 focus:border-[#FF5E4D] focus:outline-none"
+                className="w-full h-11 px-3.5 rounded-xl bg-black/70 text-sm text-white placeholder-zinc-500 border border-white/10 focus:border-[#FF5E4D] focus:outline-none transition-colors"
               />
 
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  {ACCENT_SWATCHES.map((swatch) => (
-                    <button
-                      key={swatch}
-                      type="button"
-                      onClick={() => setNewColor(swatch)}
-                      aria-label={`Select color ${swatch}`}
-                      className={`w-6 h-6 rounded-full transition-transform ${
-                        newColor === swatch
-                          ? "ring-2 ring-white scale-110"
-                          : "opacity-75 hover:opacity-100"
-                      }`}
-                      style={{ backgroundColor: swatch }}
-                    />
-                  ))}
+                <div className="flex items-center gap-1.5">
+                  {ACCENT_SWATCHES.map((swatch) => {
+                    const selected = newColor === swatch;
+                    return (
+                      <button
+                        key={swatch}
+                        type="button"
+                        onClick={() => setNewColor(swatch)}
+                        aria-label={`Select color ${swatch}`}
+                        className={`w-6 h-6 rounded-full flex items-center justify-center transition-transform ${
+                          selected
+                            ? "ring-2 ring-white scale-110"
+                            : "opacity-75 hover:opacity-100"
+                        }`}
+                        style={{ backgroundColor: swatch }}
+                      >
+                        {selected && (
+                          <Check size={11} className="text-black stroke-[3]" />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <button
                   type="submit"
                   disabled={!newName.trim() || busy}
-                  className="min-h-[38px] px-4 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] disabled:opacity-40 text-black text-xs font-extrabold flex items-center gap-1.5 transition-colors shrink-0"
+                  className="h-9 px-4 rounded-full bg-[#FF5E4D] hover:bg-[#FF7466] disabled:opacity-40 text-black text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-[transform,background-color,opacity] shrink-0"
                 >
                   <Check size={14} />
                   <span>{busy ? "Adding..." : "Create & Add"}</span>
@@ -413,9 +420,9 @@ export const AddToPlaylistModal: React.FC = () => {
         {/* Existing User Playlists */}
         <div className="space-y-1.5 pt-1">
           {playlists.length === 0 ? (
-            <div className="py-6 text-center rounded-xl bg-[#101010] border border-white/5">
-              <ListMusic size={24} className="mx-auto text-[#727272] mb-2" />
-              <p className="text-xs font-semibold text-[#B3B3B3]">
+            <div className="py-7 text-center rounded-2xl bg-zinc-950/80 border border-white/[0.06]">
+              <ListMusic size={24} className="mx-auto text-zinc-500 mb-2" />
+              <p className="text-xs font-semibold text-zinc-400">
                 No playlists yet — create one above!
               </p>
             </div>
@@ -426,10 +433,10 @@ export const AddToPlaylistModal: React.FC = () => {
                 type="button"
                 disabled={busy}
                 onClick={() => void handlePickPlaylist(pl.id)}
-                className="w-full min-h-[56px] p-2 rounded-xl hover:bg-[#1E1E1E] active:bg-[#242424] disabled:opacity-60 flex items-center gap-3 text-left transition-colors"
+                className="w-full min-h-[58px] p-2.5 rounded-2xl bg-zinc-950/80 hover:bg-zinc-900 border border-white/[0.06] disabled:opacity-60 flex items-center gap-3 text-left active:scale-[0.99] transition-[transform,background-color]"
               >
                 <div
-                  className="w-11 h-11 rounded-lg shrink-0 overflow-hidden flex items-center justify-center shadow"
+                  className="w-11 h-11 rounded-xl shrink-0 overflow-hidden flex items-center justify-center shadow"
                   style={{
                     background:
                       pl.thumbnails.length === 0
@@ -462,15 +469,17 @@ export const AddToPlaylistModal: React.FC = () => {
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-white truncate">
+                  <p className="text-sm font-semibold text-white truncate">
                     {pl.name}
                   </p>
-                  <p className="text-xs text-[#B3B3B3] truncate">
+                  <p className="text-xs text-zinc-400 truncate mt-0.5">
                     {pl.track_count} {pl.track_count === 1 ? "song" : "songs"}
                   </p>
                 </div>
 
-                <Plus size={18} className="text-[#FF5E4D] shrink-0 mr-1" />
+                <span className="w-8 h-8 rounded-full bg-white/[0.06] text-[#FF5E4D] flex items-center justify-center shrink-0">
+                  <Plus size={16} />
+                </span>
               </button>
             ))
           )}

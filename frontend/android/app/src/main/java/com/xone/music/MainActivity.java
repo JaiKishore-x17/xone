@@ -7,10 +7,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.WebView;
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import java.util.ArrayList;
@@ -30,6 +33,7 @@ public class MainActivity extends BridgeActivity {
     private static final int REQUEST_CODE_AUDIO_PERMISSIONS = 4110;
     private BlePermissionCallback pendingBlePermissionCallback;
     private AudioPermissionCallback pendingAudioPermissionCallback;
+    private boolean lastImeVisible = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -54,6 +58,22 @@ public class MainActivity extends BridgeActivity {
                 insetsController.setAppearanceLightStatusBars(false);
                 insetsController.setAppearanceLightNavigationBars(false);
             }
+
+            ViewCompat.setOnApplyWindowInsetsListener(window.getDecorView(), (view, insets) -> {
+                boolean imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime());
+                if (imeVisible != lastImeVisible) {
+                    lastImeVisible = imeVisible;
+                    WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                    if (webView != null) {
+                        final String js = imeVisible
+                            ? "window.dispatchEvent(new Event('keyboardWillShow'));"
+                            : "window.dispatchEvent(new Event('keyboardDidHide'));"
+                              + "if(document.activeElement&&document.activeElement.id==='xone-search-input'){document.activeElement.blur();}";
+                        webView.post(() -> webView.evaluateJavascript(js, null));
+                    }
+                }
+                return ViewCompat.onApplyWindowInsets(view, insets);
+            });
         }
     }
 
