@@ -1,6 +1,7 @@
 package com.xone.music;
 
 import android.Manifest;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Build;
@@ -31,6 +32,9 @@ public class MainActivity extends BridgeActivity {
 
     private static final int REQUEST_CODE_BLE_PERMISSIONS = 4109;
     private static final int REQUEST_CODE_AUDIO_PERMISSIONS = 4110;
+    private static final int REQUEST_CODE_POST_NOTIFICATIONS = 4111;
+    private static final String UPDATE_PREFS_NAME = "xone_update_prefs";
+    private static final String KEY_ASKED_POST_NOTIFICATIONS = "asked_post_notifications";
     private BlePermissionCallback pendingBlePermissionCallback;
     private AudioPermissionCallback pendingAudioPermissionCallback;
     private boolean lastImeVisible = false;
@@ -75,6 +79,30 @@ public class MainActivity extends BridgeActivity {
                 return ViewCompat.onApplyWindowInsets(view, insets);
             });
         }
+
+        UpdateCheckWorker.schedule(getApplicationContext());
+        requestNotificationPermissionIfNeeded();
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            == PackageManager.PERMISSION_GRANTED
+        ) {
+            return;
+        }
+        SharedPreferences prefs = getSharedPreferences(UPDATE_PREFS_NAME, MODE_PRIVATE);
+        if (prefs.getBoolean(KEY_ASKED_POST_NOTIFICATIONS, false)) {
+            return;
+        }
+        prefs.edit().putBoolean(KEY_ASKED_POST_NOTIFICATIONS, true).apply();
+        ActivityCompat.requestPermissions(
+            this,
+            new String[] { Manifest.permission.POST_NOTIFICATIONS },
+            REQUEST_CODE_POST_NOTIFICATIONS
+        );
     }
 
     public String[] getRequiredBlePermissions() {
